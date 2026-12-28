@@ -197,7 +197,12 @@ fn native_leader_stroke(
 /// the card once the page's own handlers ran, unless one used it:
 /// `preventDefault`, or `stopPropagation` before it reached the window (to
 /// close its own menu, say). Esc ending an IME composition is the IME's.
-const ESCAPE_SCRIPT: &str = r#"addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing)setTimeout(function(){if(!e.defaultPrevented&&window.ipc)window.ipc.postMessage("gentle:escape")})})"#;
+const ESCAPE_SCRIPT: &str = concat!(
+    "(() => {\n",
+    include_str!("interactive.js"),
+    include_str!("keyboard.js"),
+    "})();"
+);
 
 /// The message [`ESCAPE_SCRIPT`] posts.
 const ESCAPE_MESSAGE: &str = "gentle:escape";
@@ -1409,6 +1414,7 @@ impl BrowserPanel {
                             .text_color(ui::faint())
                             .when(editable, |address| {
                                 address
+                                    .child(crate::shared::ui::click_target())
                                     .cursor(CursorStyle::IBeam)
                                     .hover(|s| s.text_color(ui::muted()))
                                     .on_mouse_down(

@@ -14,7 +14,12 @@ use serde_json::{Value, json};
 
 use super::WebSurface;
 
-const SCRIPT: &str = include_str!("automation.js");
+const SCRIPT: &str = concat!(
+    "(() => {\n",
+    include_str!("interactive.js"),
+    include_str!("automation.js"),
+    "})();"
+);
 /// How often a running operation is asked for its answer.
 const POLL: Duration = Duration::from_millis(100);
 /// How long one script may take to answer at all.

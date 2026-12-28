@@ -6346,6 +6346,58 @@ fn type_in_composer(view: &Entity<SessionView>, cx: &mut VisualTestContext, text
     cx.run_until_parked();
 }
 
+#[gpui::test]
+fn keyboard_scroll_down_from_composer(cx: &mut TestAppContext) {
+    check_keyboard_scroll(cx, "alt-shift-j", 0.5);
+}
+
+#[gpui::test]
+fn keyboard_scroll_up_from_composer(cx: &mut TestAppContext) {
+    check_keyboard_scroll(cx, "alt-shift-k", -0.5);
+}
+
+fn check_keyboard_scroll(cx: &mut TestAppContext, keys: &str, fraction: f32) {
+    let (view, cx) = rooted_tab(cx);
+    cx.update(|_, cx| crate::app::bind_app_shortcuts(cx));
+    view.update(cx, |view, cx| {
+        view.enable_test_composer(cx);
+        for n in 0..60 {
+            view.transcript
+                .items
+                .push(gentle_core::transcript::Item::User {
+                    text: format!("question {n}"),
+                    images: Vec::new(),
+                });
+        }
+        view.sync_view(cx);
+        cx.notify();
+    });
+    type_in_composer(&view, cx, "draft");
+    let state = view.read_with(cx, |view, _| view.list.state());
+    view.update(cx, |_, cx| {
+        state.scroll_to(gpui_kit::ListOffset {
+            item_ix: 30,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let viewport = state.viewport_bounds();
+    assert!(viewport.size.height > px(0.));
+    // Measuring previously unseen rows changes the scrollbar estimate. Track
+    // a row that stays on screen instead.
+    let row = (30..60)
+        .find(|&ix| state.bounds_for_item(ix).unwrap().bottom() >= viewport.center().y)
+        .unwrap();
+    let top = || state.bounds_for_item(row).unwrap().top();
+    let before = top();
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+    assert_eq!(before - top(), viewport.size.height * fraction);
+    cx.simulate_input("!");
+    assert_eq!(composer_text(&view, cx), "draft!");
+}
+
 /// The prompts the conversation holds: what a send would have added.
 fn sent_prompts(view: &Entity<SessionView>, cx: &mut VisualTestContext) -> usize {
     view.read_with(cx, |view, _| {

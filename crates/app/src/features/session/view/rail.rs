@@ -93,7 +93,27 @@ impl SessionView {
         cx.notify();
     }
 
-    /// A wheel or trackpad scroll: it takes over from a glide, and the thumb
+    pub(super) fn scroll_half_page(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) {
+        if !self.composer.focus_handle(cx).is_focused(window) {
+            cx.propagate();
+            return;
+        }
+        let state = self.list.state();
+        let half = state.viewport_bounds().size.height * 0.5;
+        let delta = if down { half } else { -half };
+        self.on_user_scroll(cx);
+        let remaining =
+            state.max_offset_for_scrollbar().y + state.scroll_px_offset_for_scrollbar().y;
+        if down && remaining <= half {
+            self.list.scroll_to_end();
+        } else {
+            state.scroll_by(delta);
+        }
+        self.page_on_scroll(-delta, cx);
+        cx.notify();
+    }
+
+    /// A user scroll takes over from a glide, and the thumb
     /// shows until shortly after the last one.
     pub(super) fn on_user_scroll(&mut self, cx: &mut Context<Self>) {
         self.live.glide = None;

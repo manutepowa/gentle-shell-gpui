@@ -3194,6 +3194,16 @@ impl Render for SessionView {
             .on_action(cx.listener(Self::delete_to_line_start))
             .on_action(cx.listener(Self::delete_to_line_end))
             .on_action(cx.listener(Self::clear_composer))
+            .on_action(
+                cx.listener(|this, _: &super::ScrollConversationDown, window, cx| {
+                    this.scroll_half_page(true, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &super::ScrollConversationUp, window, cx| {
+                    this.scroll_half_page(false, window, cx);
+                }),
+            )
             .capture_action(cx.listener(Self::copy_selection))
             .capture_key_down(cx.listener(Self::on_dialog_key))
             .capture_key_up(cx.listener(Self::on_key_up))

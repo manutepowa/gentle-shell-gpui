@@ -71,9 +71,7 @@ actions!(
         ToggleVoice,
         DeleteToLineStart,
         DeleteToLineEnd,
-        ClearComposer,
-        ScrollConversationDown,
-        ScrollConversationUp
+        ClearComposer
     ]
 );
 

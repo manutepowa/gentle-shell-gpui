@@ -477,7 +477,12 @@ impl Render for ProfileSwitch {
                     .pt_2()
                     .child(status)
             });
-        let content = v_flex()
+        let content = crate::shared::keyboard_scroll::surface(
+            v_flex().key_context("GentleScroll"),
+            &self.scroll,
+            cx,
+        );
+        let content = content
             .w_full()
             .debug_selector(|| "profile-switch".into())
             .child(ui::search_well(&self.search))

@@ -1,7 +1,7 @@
 //! The Agents panel: Gentle Agents subagents for this session, Tern-style.
 
 use crate::shared::button::ActionButton;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -24,7 +24,6 @@ use super::view::{
 };
 use crate::shared::language;
 use crate::shared::ui;
-use crate::shared::ui::ScrollArea as _;
 use gentle_core::activity::{
     AgentTally, AgentTask, Progress, ProjectedProgress, Thread, ThreadItem, format_cost,
     helper_progress, is_active_status, known_cost,
@@ -351,6 +350,26 @@ pub struct AgentsPanel {
     pub(crate) follow: Follow,
     /// The detail pane's scroll.
     pub(crate) detail_scroll: ScrollHandle,
+    list_scroll: ScrollHandle,
+    panel_focus: OnceCell<FocusHandle>,
+    left_focus: OnceCell<FocusHandle>,
+    detail_focus: OnceCell<FocusHandle>,
+}
+
+/// The two columns scroll independently. Keep their focus handles across
+/// redraws without taking the keyboard from the session when the panel opens.
+fn agents_pane<T: 'static>(
+    pane: Stateful<Div>,
+    focus: &OnceCell<FocusHandle>,
+    scroll: &ScrollHandle,
+    cx: &mut Context<T>,
+) -> Stateful<Div> {
+    let pane = pane
+        .track_focus(focus.get_or_init(|| cx.focus_handle()))
+        .key_context("GentleScroll")
+        .overflow_y_scroll()
+        .track_scroll(scroll);
+    crate::shared::keyboard_scroll::surface(pane, scroll, cx)
 }
 
 /// The rendered Markdown of the thread the Activity tab shows: one state
@@ -1019,6 +1038,20 @@ impl SessionView {
         });
     }
 
+    /// On dismissal the previous frame still identifies the panel that
+    /// owned the keyboard, even when it belonged to a different split.
+    pub(crate) fn agents_panel_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.agents_panel
+            .panel_focus
+            .get()
+            .is_some_and(|focus| focus.contains_focused(window, cx))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn agents_list_offset(&self) -> Pixels {
+        self.agents_panel.list_scroll.offset().y
+    }
+
     pub(super) fn close_agents(&mut self, cx: &mut Context<Self>) {
         self.agents_panel.open = false;
         if !self.agents_dock.open {
@@ -1357,6 +1390,7 @@ impl SessionView {
             )
             .child(
                 ActionButton::new("agents-close")
+                    .debug_selector(|| "agents-close".into())
                     .aria_label(language::text(cx, "session.agents.close"))
                     .ghost()
                     .xsmall()
@@ -1412,6 +1446,19 @@ impl SessionView {
             }
         };
 
+        // Keep the thread's auto-follow independent of the agents/jobs list.
+        let scroll = if tab == AgentsTab::Activity {
+            &self.agents_panel.follow.scroll
+        } else {
+            &self.agents_panel.list_scroll
+        };
+        let list = div()
+            .id("agents-left")
+            .debug_selector(|| "agents-left".into())
+            .flex_1()
+            .min_h_0()
+            .child(left_body);
+        let list = agents_pane(list, &self.agents_panel.left_focus, scroll, cx);
         let left = v_flex()
             .flex_1()
             .min_w_0()
@@ -1419,27 +1466,7 @@ impl SessionView {
             .p_3()
             .gap_3()
             .child(tabs)
-            .child(if tab == AgentsTab::Activity {
-                // The thread's auto-follow needs the scroll it can pin: an
-                // area that keeps one, as `ui` spells it (issue #622).
-                div()
-                    .id("agents-left")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.agents_panel.follow.scroll)
-                    .child(left_body)
-                    .vertical_scrollbar(&self.agents_panel.follow.scroll)
-                    .into_any_element()
-            } else {
-                div()
-                    .id("agents-left")
-                    .flex_1()
-                    .min_h_0()
-                    .scroll_y()
-                    .child(left_body)
-                    .into_any_element()
-            });
+            .child(list.vertical_scrollbar(scroll));
 
         let right = v_flex()
             .id("agents-detail")
@@ -1456,10 +1483,14 @@ impl SessionView {
             // The pane scrolls itself: `scroll_y` would wrap it in an area
             // whose content shrinks to its own width, leaving the cards in a
             // strip of the pane (issue #1485).
-            .overflow_y_scroll()
-            .track_scroll(&self.agents_panel.detail_scroll)
-            .vertical_scrollbar(&self.agents_panel.detail_scroll)
             .children(selected.map(|helper| self.render_agent_detail(&helper, now, cx)));
+        let right = agents_pane(
+            right,
+            &self.agents_panel.detail_focus,
+            &self.agents_panel.detail_scroll,
+            cx,
+        )
+        .vertical_scrollbar(&self.agents_panel.detail_scroll);
 
         let stop_text = language::text(cx, "session.agents.stop");
         let stop_tip = language::text(cx, "session.agents.stop.tooltip");
@@ -1533,6 +1564,7 @@ impl SessionView {
             .child(div().flex_1())
             .child(
                 ActionButton::new("agents-footer-close")
+                    .debug_selector(|| "agents-footer-close".into())
                     .small()
                     .label(close_text)
                     .on_click(cx.listener(|this, _, _, cx| this.close_agents(cx))),
@@ -1560,9 +1592,18 @@ impl SessionView {
             });
 
         let (backdrop, panel) = ui::workspace_screen(None);
+        let focus = self
+            .agents_panel
+            .panel_focus
+            .get_or_init(|| cx.focus_handle());
         Some(
             backdrop
                 .id("agents-overlay")
+                // Rendered outside the session's subtree: keep the registered
+                // toggle and its session-scoped remaps on both column paths.
+                .track_focus(focus)
+                .key_context(super::CONTEXT)
+                .on_action(cx.listener(Self::toggle_agents))
                 .debug_selector(|| "agents-overlay".into())
                 .occlude()
                 .child(ui::pop_in(
@@ -2292,6 +2333,49 @@ mod tests {
     use pi_rpc::desktop_rpc::{DesktopAgent, DesktopAgentStep, DesktopAgentUsage};
 
     use super::agent_usage_lines;
+
+    #[gpui::test]
+    fn half_pages_stay_in_the_clicked_agents_pane(cx: &mut TestAppContext) {
+        use gpui_kit::component::h_flex;
+        use gpui_kit::*;
+
+        #[derive(Default)]
+        struct Pair {
+            panes: [(std::cell::OnceCell<FocusHandle>, ScrollHandle); 2],
+        }
+
+        impl Render for Pair {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                h_flex().children(self.panes.iter().enumerate().map(|(i, (focus, scroll))| {
+                    let pane = div()
+                        .id(("pane", i))
+                        .size(px(100.))
+                        .child(div().h(px(400.)));
+                    super::agents_pane(pane, focus, scroll, cx)
+                }))
+            }
+        }
+
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::app::bind_app_shortcuts(cx);
+        });
+        let (pair, cx) = cx.add_window_view(|_, _| Pair::default());
+        cx.run_until_parked();
+        let offsets = |cx: &VisualTestContext| {
+            pair.read_with(cx, |pair, _| {
+                [pair.panes[0].1.offset().y, pair.panes[1].1.offset().y]
+            })
+        };
+        cx.simulate_click(point(px(50.), px(50.)), Modifiers::none());
+        cx.simulate_keystrokes("alt-shift-j");
+        cx.run_until_parked();
+        assert_eq!(offsets(cx), [px(-50.), px(0.)]);
+        cx.simulate_click(point(px(150.), px(50.)), Modifiers::none());
+        cx.simulate_keystrokes("alt-shift-j");
+        cx.run_until_parked();
+        assert_eq!(offsets(cx), [px(-50.), px(-50.)]);
+    }
 
     fn agent(model: Option<&str>, usage: DesktopAgentUsage) -> DesktopAgent {
         DesktopAgent {

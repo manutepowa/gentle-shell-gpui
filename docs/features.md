@@ -49,6 +49,14 @@ The app does not reimplement Gentle Shell. Each tab starts `gentle-shell --mode 
 
 ## Your workspace
 
+### Click hints (Ctrl+F)
+
+Press **Ctrl+F**, including with a terminal focused, to label clickable controls.
+Type the letters shown on a control (A S D F G H J K L). Each letter narrows
+the choices; the last letter clicks immediately. **Esc** cancels without
+moving focus. This shortcut is fixed, independent of the leader key.
+
+
 <a id="command-center"></a>
 
 ### Command center (⌘⇧H) — Every agent in one place

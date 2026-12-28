@@ -292,6 +292,9 @@ impl SettingsView {
                 let owner = workspace.downgrade();
                 let settings = cx.weak_entity();
                 cx.intercept_keystrokes(move |event, window, cx| {
+                    if window.default_prevented() {
+                        return;
+                    }
                     if owner
                         .upgrade()
                         .is_none_or(|ws| ws.read(cx).floating_terminal_visible())

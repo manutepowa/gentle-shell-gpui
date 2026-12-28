@@ -79,6 +79,9 @@ impl ProfileSwitch {
             }),
             // ↑/↓/Enter/Esc beat the focused search field.
             cx.intercept_keystrokes(move |event, window, cx| {
+                if window.default_prevented() {
+                    return;
+                }
                 let consumed = weak
                     .update(cx, |this, cx| this.key(&event.keystroke, window, cx))
                     .unwrap_or(false);

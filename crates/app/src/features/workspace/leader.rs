@@ -29,7 +29,19 @@ pub(super) enum Choice {
 /// while a screen is open is the screen's, whichever part of it handles it.
 pub(super) fn watch_leader_keys(weak: WeakEntity<Workspace>, cx: &mut App) -> Subscription {
     cx.intercept_keystrokes(move |event, window, cx| {
+        if window.default_prevented() {
+            return;
+        }
         let _ = weak.update(cx, |this, cx| {
+            if this.click_hints.key(&event.keystroke, window, cx) {
+                // GPUI still calls every interceptor after stop_propagation.
+                // Mark this event for the session and screen interceptors
+                // registered after the workspace, even when Esc ended hints.
+                window.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             this.escape_over_screen(&event.keystroke, cx);
             this.leader_key(&event.keystroke, window, cx)
         });

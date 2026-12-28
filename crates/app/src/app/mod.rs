@@ -728,6 +728,17 @@ crate::app::shortcuts::define_shortcuts! {
     // leader: shift makes it another chord.
     ("Agents", "Toggle voice dictation", "ctrl-shift-space", session::ToggleVoice, Some("GentleSession || GentleCommandCenter")),
     ("Agents", "Toggle Agents panel", command("cmd-shift-a", "ctrl-shift-a"), session::ToggleAgents, Some(session::CONTEXT)),
+    ("Agents", "Open Jobs", "alt-shift-.", session::OpenJobs, Some(session::CONTEXT)),
+    // Linux folds Shift into the symbol on the period key (US and Spanish layouts).
+    #[cfg(target_os = "linux")]
+    ("Agents", "", "alt->", session::OpenJobs, Some(session::CONTEXT)),
+    #[cfg(target_os = "linux")]
+    ("Agents", "", "alt-:", session::OpenJobs, Some(session::CONTEXT)),
+    ("Agents", "Previous Agents tab", "left", session::PreviousAgentsTab, Some("GentleSession && agents_panel")),
+    ("Agents", "Next Agents tab", "right", session::NextAgentsTab, Some("GentleSession && agents_panel")),
+    ("Agents", "Previous Agents row", "up", session::PreviousAgentsRow, Some("GentleSession && agents_panel")),
+    ("Agents", "Next Agents row", "down", session::NextAgentsRow, Some("GentleSession && agents_panel")),
+    ("Agents", "Open activity or toggle job output", "enter", session::ActivateAgentsRow, Some("GentleSession && agents_panel")),
     // ⌘N in an agent: a new session in a new agent tab, as ⌘T, never in
     // place of the conversation it shows.
     ("Agents", "New session (new tab)", command("cmd-n", "ctrl-n"), NewTab, Some(session::CONTEXT)),

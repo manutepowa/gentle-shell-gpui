@@ -1205,7 +1205,7 @@ impl Render for Workspace {
                     .into_any_element()
             }))
             .children(agents_session.and_then(|session| {
-                let view = SessionView::agents_overlay(&session, cx)?;
+                let view = SessionView::agents_overlay(&session, window, cx)?;
                 Some(
                     div()
                         .absolute()

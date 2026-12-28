@@ -29,7 +29,12 @@ use crate::shared::themes::{self, Glass, Theme, mix};
 
 // GPUI keeps cached element state alive across frames and drops it when the
 // element disappears. Keep only weak references here, never a click handler.
-pub(crate) type ClickTarget = std::rc::Weak<std::cell::RefCell<gpui_kit::Hitbox>>;
+pub(crate) type ClickTarget = std::rc::Weak<ClickHit>;
+
+pub(crate) struct ClickHit {
+    pub hitbox: std::cell::RefCell<gpui_kit::Hitbox>,
+    pub focus: Option<gpui_kit::FocusHandle>,
+}
 
 #[derive(Default)]
 struct ClickTargets(std::cell::RefCell<Vec<(gpui_kit::WindowId, ClickTarget)>>);
@@ -53,6 +58,18 @@ pub(crate) fn click_targets(window: &Window, cx: &App) -> Vec<ClickTarget> {
 /// block the parent's mouse listeners or claim keyboard focus.
 #[track_caller]
 pub(crate) fn click_target() -> impl IntoElement {
+    click_marker(None)
+}
+
+/// Give hint activation the panel's existing keyboard destination when its
+/// mouse action doesn't move focus. Ordinary pointer clicks are unchanged.
+#[track_caller]
+pub(crate) fn click_target_for(focus: gpui_kit::FocusHandle) -> impl IntoElement {
+    click_marker(Some(focus))
+}
+
+#[track_caller]
+fn click_marker(focus: Option<gpui_kit::FocusHandle>) -> impl IntoElement {
     use gpui_kit::{HitboxBehavior, canvas};
     use std::{cell::RefCell, rc::Rc};
 
@@ -66,28 +83,26 @@ pub(crate) fn click_target() -> impl IntoElement {
                 | u64::from(f32::from(bounds.origin.y).to_bits());
             window.with_id(site, |window| {
                 window.with_global_id(("click-target", origin).into(), |id, window| {
-                    window.with_element_state(
-                        id,
-                        |previous: Option<Rc<RefCell<gpui_kit::Hitbox>>>, window| {
-                            let target = if let Some(target) = previous {
-                                target.replace(hitbox);
-                                target
-                            } else {
-                                let target = Rc::new(RefCell::new(hitbox));
-                                let mut targets =
-                                    cx.default_global::<ClickTargets>().0.borrow_mut();
-                                if targets.len() == targets.capacity() {
-                                    targets.retain(|(_, target)| target.strong_count() != 0);
-                                }
-                                targets.push((
-                                    window.window_handle().window_id(),
-                                    Rc::downgrade(&target),
-                                ));
-                                target
-                            };
-                            ((), target)
-                        },
-                    );
+                    window.with_element_state(id, |previous: Option<Rc<ClickHit>>, window| {
+                        // A replacement owner at the same origin invalidates old hints.
+                        let target = if let Some(target) = previous.filter(|t| t.focus == focus) {
+                            target.hitbox.replace(hitbox);
+                            target
+                        } else {
+                            let target = Rc::new(ClickHit {
+                                hitbox: RefCell::new(hitbox),
+                                focus,
+                            });
+                            let mut targets = cx.default_global::<ClickTargets>().0.borrow_mut();
+                            if targets.len() == targets.capacity() {
+                                targets.retain(|(_, target)| target.strong_count() != 0);
+                            }
+                            targets
+                                .push((window.window_handle().window_id(), Rc::downgrade(&target)));
+                            target
+                        };
+                        ((), target)
+                    });
                 });
             });
         },

@@ -239,7 +239,7 @@ impl SessionsView {
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
-                                                .child(crate::shared::ui::click_target())
+                                                .child(ui::click_target_for(input.focus_handle(cx)))
                                                 .child(
                                                     Input::new(&input).appearance(false).small(),
                                                 ),
@@ -475,7 +475,7 @@ impl Render for SessionsView {
                     .flex_1()
                     .min_w_0()
                     .child(Icon::new(IconName::Search).small().text_color(ui::faint()))
-                    .child(crate::shared::ui::click_target())
+                    .child(ui::click_target_for(self.filter.focus_handle(cx)))
                     .child(Input::new(&self.filter).appearance(false).small()),
             )
             .child(ui::segmented_icons(

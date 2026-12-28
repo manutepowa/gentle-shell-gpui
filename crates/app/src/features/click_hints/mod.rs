@@ -1,10 +1,9 @@
-//! Keyboard-only clicks. Never take focus: even a terminal or a transient
-//! menu keeps its original keyboard context until a real click moves it.
+//! Keyboard-only clicks. Only a completed, live hint can move focus.
 use crate::shared::{themes, ui};
 use gpui_kit::{
     App, Bounds, IntoElement, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
     ParentElement as _, Pixels, PlatformInput, Point, Styled as _, Window, deferred, div, point,
-    px,
+    px, rems, size,
 };
 
 #[cfg(test)]
@@ -13,14 +12,184 @@ mod tests;
 struct Hint {
     target: ui::ClickTarget,
     position: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    badge: Bounds<Pixels>,
     label: String,
 }
+
+// Below this width a text button (e.g. Terminal) can fill the whole control.
+const LONG_ROW_REMS: f32 = 11.;
+// A 19px band protects the glyph and leaves room for a 20px badge
+// between title and header controls centered 39.5px apart at 100%.
+const TOOL_HALF_HEIGHT_REMS: f32 = 9.5 / 16.;
 
 impl Hint {
     fn live(&self, window: &Window) -> bool {
         self.target
             .upgrade()
-            .is_some_and(|target| target.borrow().is_hovered_at(self.position, window))
+            .is_some_and(|target| target.hitbox.borrow().is_hovered_at(self.position, window))
+    }
+
+    fn right_edge_icon(&self, window: &Window) -> bool {
+        let b = self.bounds;
+        b.top() >= window.rem_size() * 2.
+            && window.viewport_size().width - b.right() < b.size.width
+            && (b.size.width - b.size.height).abs() <= px(1.)
+    }
+
+    fn place(
+        &self,
+        window: &Window,
+        controls: &[Bounds<Pixels>],
+        placed: &[Bounds<Pixels>],
+    ) -> Bounds<Pixels> {
+        // Match ui::kbd's type, horizontal padding, borders and minimum size.
+        let rem = window.rem_size();
+        let font_size = ui::code_rems(10.5).to_pixels(rem);
+        let mut run = window.text_style().to_run(self.label.len());
+        run.font.family = ui::mono();
+        let text =
+            window
+                .text_system()
+                .shape_line(self.label.clone().into(), font_size, &[run], None);
+        let h = rems(20. / 16.)
+            .to_pixels(rem)
+            .max(font_size + px(2.))
+            .ceil();
+        let w = h.max(text.width + rem * 0.75 + px(2.)).ceil();
+        let gap = px(2.);
+        let viewport = window.viewport_size();
+        let b = self.bounds;
+        let c = self.position;
+        let x = c.x - w * 0.5;
+        let y = c.y - h * 0.5;
+        let left = point(b.left() - gap - w, y);
+        let right = point(b.right() + gap, y);
+        let above = point(x, b.top() - gap - h);
+        let below = point(x, b.bottom() + gap);
+        // Keep a vertical rail in one column. A neighboring file row can
+        // fill the gutter: use the icon's padding before its trailing text,
+        // rather than jumping past another icon to find an empty slot.
+        if self.right_edge_icon(window)
+            && controls.iter().any(|other| {
+                let dy = (other.center().y - b.center().y).abs();
+                other.top() >= rem * 2.
+                    && (other.left() - b.left()).abs() <= px(1.)
+                    && (other.right() - b.right()).abs() <= px(1.)
+                    && dy >= b.size.height
+                    && dy <= b.size.height * 1.5
+            })
+        {
+            let padded = point(
+                left.x + (b.size.width * 0.5 - rem * TOOL_HALF_HEIGHT_REMS).max(px(0.)),
+                y,
+            );
+            for p in [left, padded] {
+                let badge = Bounds::new(p, size(w, h));
+                if p.x >= px(0.)
+                    && p.y >= px(0.)
+                    && badge.bottom() <= viewport.height
+                    && !placed.iter().any(|other| badge.intersects(other))
+                    && controls.iter().all(|other| {
+                        !badge.intersects(other)
+                            || other.center() == b.center()
+                            || (p == padded
+                                && other.size.width >= rem * LONG_ROW_REMS
+                                && badge.left() >= other.right() - w)
+                    })
+                {
+                    return badge;
+                }
+            }
+        }
+        // These inset candidates overlap the row, so they can only win
+        // as a fallback if no clear exterior slot is found.
+        let mut candidates = Vec::new();
+        if b.size.width >= rem * LONG_ROW_REMS && b.top() >= h {
+            for p in [
+                point(b.right() - w - gap, y),
+                point(b.right() - (w + gap) * 2., y),
+            ] {
+                if self.target.upgrade().is_some_and(|target| {
+                    target
+                        .hitbox
+                        .borrow()
+                        .is_hovered_at(point(p.x + w * 0.5, c.y), window)
+                }) {
+                    candidates.push(p);
+                }
+            }
+        }
+        // The padding of two stacked toolbars can fit a badge even when
+        // their hitboxes almost touch. Keep it aligned with the icon.
+        if b.top() < h {
+            let seam = c.y + rem * TOOL_HALF_HEIGHT_REMS;
+            candidates.extend([
+                below,
+                point(x, seam),
+                point(x + gap * 2., seam),
+                point(x - gap * 2., seam),
+            ]);
+        }
+        let sides = if viewport.width - b.right() < b.size.height {
+            [left, below, above, right]
+        } else if b.left() < b.size.height {
+            [right, below, above, left]
+        } else {
+            [below, above, left, right]
+        };
+        candidates.extend(sides);
+        // A stacked toolbar may block all four neighbors. Search outward
+        // in badge-sized steps, also sliding along each side.
+        let max_x = (viewport.width - w).max(px(0.));
+        let max_y = (viewport.height - h).max(px(0.));
+        let mut best = None;
+        // Allow enough reach to clear both a second toolbar and its field.
+        for step in 0..=4 {
+            if step > 0 {
+                let dx = (w + gap) * step as f32;
+                let dy = (h + gap) * step as f32;
+                candidates.extend([
+                    point(left.x - dx, y),
+                    point(right.x + dx, y),
+                    point(x, above.y - dy),
+                    point(x, below.y + dy),
+                ]);
+                for sign in [-1., 1.] {
+                    candidates.extend([
+                        point(x + dx * sign, above.y),
+                        point(x + dx * sign, below.y),
+                        point(left.x, y + dy * sign),
+                        point(right.x, y + dy * sign),
+                    ]);
+                }
+            }
+            for p in candidates.drain(..) {
+                let origin = point(p.x.clamp(px(0.), max_x), p.y.clamp(px(0.), max_y));
+                let badge = Bounds::new(origin, size(w, h));
+                let mut covered = 0;
+                let mut centers = 0;
+                for other in controls {
+                    if badge.intersects(other) {
+                        covered += 1;
+                        centers += usize::from(badge.contains(&other.center()));
+                    }
+                }
+                let collisions = placed
+                    .iter()
+                    .filter(|other| badge.intersects(other))
+                    .count();
+                let on_target = badge.contains(&c);
+                if !on_target && covered == 0 && collisions == 0 {
+                    return badge;
+                }
+                let score = (on_target, centers, collisions, covered);
+                if best.is_none_or(|(previous, _)| score < previous) {
+                    best = Some((score, badge));
+                }
+            }
+        }
+        best.unwrap().1
     }
 }
 
@@ -46,7 +215,7 @@ impl Hints {
             .into_iter()
             .filter_map(|target| {
                 let hitbox = target.upgrade()?;
-                let hitbox = hitbox.borrow();
+                let hitbox = hitbox.hitbox.borrow();
                 let bounds = hitbox
                     .bounds
                     .intersect(&hitbox.content_mask.bounds)
@@ -86,7 +255,7 @@ impl Hints {
                 !occupied.iter().any(|b: &Bounds<Pixels>| b.contains(p))
                     && target
                         .upgrade()
-                        .is_some_and(|t| t.borrow().is_hovered_at(*p, window))
+                        .is_some_and(|t| t.hitbox.borrow().is_hovered_at(*p, window))
             }) else {
                 continue;
             };
@@ -94,6 +263,8 @@ impl Hints {
             self.choices.push(Hint {
                 target,
                 position,
+                bounds,
+                badge: Bounds::default(),
                 label: String::new(),
             });
         }
@@ -102,6 +273,34 @@ impl Hints {
         let labels = gentle_core::click_hints::labels(self.choices.len());
         for (hint, label) in self.choices.iter_mut().zip(labels) {
             hint.label = label;
+        }
+        // Give the constrained top edge and right rail first choice.
+        // Filtering only ever removes choices, so surviving labels don't move.
+        let rem = window.rem_size();
+        self.choices.sort_by_key(|h| {
+            (
+                h.bounds.top() >= rem,
+                !h.right_edge_icon(window),
+                h.bounds.size.width,
+            )
+        });
+        // A field may contain text right up to its trailing edge. Reserve
+        // its full width, but don't treat a large pane as a row of text.
+        occupied.retain_mut(|b| {
+            if b.size.height > rem * 4. && b.size.width >= rem * LONG_ROW_REMS {
+                return false;
+            }
+            if b.top() < rem * 4. {
+                let padding = (b.size.height * 0.5 - rem * TOOL_HALF_HEIGHT_REMS).max(px(0.));
+                b.origin.y += padding;
+                b.size.height -= padding * 2.;
+            }
+            true
+        });
+        let mut placed = Vec::new();
+        for hint in &mut self.choices {
+            hint.badge = hint.place(window, &occupied, &placed);
+            placed.push(hint.badge);
         }
     }
 
@@ -137,7 +336,15 @@ impl Hints {
                 // after it returns, checking the same live hitbox again.
                 window.defer(cx, move |window, cx| {
                     if hint.live(window) {
+                        let before = window.focused(cx);
                         click(hint.position, window, cx);
+                        // A click that opened a menu or an editor owns focus.
+                        if window.focused(cx) == before
+                            && let Some(target) = hint.target.upgrade()
+                            && let Some(focus) = &target.focus
+                        {
+                            focus.focus(window, cx);
+                        }
                     }
                 });
             }
@@ -150,10 +357,19 @@ impl Hints {
             return None;
         }
         let labels = self.choices.iter().map(|hint| {
-            ui::kbd(hint.label.clone())
+            let badge = ui::kbd(hint.label.clone());
+            #[cfg(test)]
+            let badge = {
+                use gpui_kit::InteractiveElement as _;
+                let selector = format!("hint-{}", hint.label);
+                badge.debug_selector(move || selector)
+            };
+            badge
                 .absolute()
-                .left(hint.position.x - px(10.))
-                .top(hint.position.y - px(10.))
+                .left(hint.badge.left())
+                .top(hint.badge.top())
+                .w(hint.badge.size.width)
+                .h(hint.badge.size.height)
                 .bg(ui::accent())
                 .text_color(themes::palette(|p| p.on_accent))
         });

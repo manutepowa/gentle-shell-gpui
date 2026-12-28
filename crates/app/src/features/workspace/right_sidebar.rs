@@ -773,7 +773,12 @@ impl Workspace {
                     this.shortcut_menu(tool, event.position, window, cx);
                 }),
             )
-            .child(crate::shared::ui::click_target())
+            .child(match &self.sidebar {
+                Some(tree) if tool == LayoutTool::Files && !selected => {
+                    ui::click_target_for(tree.focus_handle(cx)).into_any_element()
+                }
+                _ => ui::click_target().into_any_element(),
+            })
             .on_click(
                 cx.listener(move |this, _, window, cx| this.activate_shortcut(tool, window, cx)),
             )
@@ -1495,6 +1500,55 @@ mod narrow_window_tests {
         let button = cx.debug_bounds("close-responsive-tool").expect("a way out");
         cx.simulate_click(button.center(), Modifiers::none());
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn click_hints_focus_files_only_when_opening(cx: &mut TestAppContext) {
+        let (workspace, mut cx, folder) = with_files(false, cx);
+        std::fs::write(folder.0.join("example.txt"), "").unwrap();
+        act(&workspace, &mut cx, |ws, _, cx| {
+            ws.sidebar
+                .as_ref()
+                .unwrap()
+                .update(cx, |tree, cx| tree.refresh(cx));
+        });
+        // The restored workspace omits the window's lifecycle subscriptions.
+        let _keys =
+            cx.update(|_, cx| super::super::leader::watch_leader_keys(workspace.downgrade(), cx));
+        assert_eq!(at(1440., &workspace, &mut cx), Shown::No);
+        let pane = workspace.read_with(&cx, |ws, cx| {
+            ws.active_session().unwrap().read(cx).keyboard_target(cx)
+        });
+        cx.simulate_keystrokes("ctrl-f s d");
+        cx.run_until_parked();
+        assert_eq!(at(1440., &workspace, &mut cx), Shown::Docked);
+        assert!(cx.debug_bounds("file-tree-row-example.txt").is_some());
+        assert!(cx.update(|window, cx| {
+            workspace
+                .read(cx)
+                .right_sidebar_focus
+                .contains_focused(window, cx)
+        }));
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        assert!(
+            nodes("example.txt", &mut cx)
+                .iter()
+                .any(|row| row["aria"]["selected"] == true)
+        );
+
+        act(&workspace, &mut cx, |ws, window, cx| {
+            ws.focus_active(window, cx)
+        });
+        // The dock adds toolbar hints before the Files shortcut.
+        cx.simulate_keystrokes("ctrl-f d a");
+        cx.run_until_parked();
+        assert!(!saved(&workspace, &mut cx));
+        assert!(cx.update(|window, _| pane.is_focused(window)));
+        cx.simulate_click(gpui_kit::point(px(1413.), px(100.)), Modifiers::none());
+        cx.run_until_parked();
+        assert!(saved(&workspace, &mut cx));
+        assert!(cx.update(|window, _| pane.is_focused(window)));
     }
 
     #[gpui_kit::test]

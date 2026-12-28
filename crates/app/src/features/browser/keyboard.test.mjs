@@ -193,4 +193,122 @@ test("browser hints stay inside the page and consume their own keys", async t =>
     await press("y", 3);
     assert.deepEqual(await run("labels()"), []);
   });
+
+  await bind(["ctrl-f"]);
+  await t.test("custom controls get focus before click and receive the next key without joining tab order", async () => {
+    await run(`
+      document.body.innerHTML = '<div role="button" id="custom">Run</div><div id="plain">More</div><input id="next">';
+      events.length = 0;
+      for (const el of [custom, plain]) {
+        el.onclick = () => events.push('click:' + document.activeElement.id);
+        el.onkeydown = e => events.push(el.id + ':' + e.key);
+      }
+      next.focus();
+    `);
+    for (const [key, id] of [["a", "custom"], ["s", "plain"]]) {
+      await start();
+      await press(key);
+      await press("x");
+      assert.deepEqual(await run(`[document.activeElement.id, ${id}.tabIndex, next.value, events.splice(0)]`),
+        [id, -1, "", [`click:${id}`, "keydown:x", `${id}:x`, "keyup:x"]]);
+    }
+    await run("next.focus()");
+    assert.ok(await run("!custom.hasAttribute('tabindex') && !plain.hasAttribute('tabindex')"));
+  });
+
+  await t.test("custom focus in a modal shadow tree respects the click handler's focus transfer", async () => {
+    await run(`
+      events.length = 0;
+      shadow.innerHTML = '<div role="button">Choose</div><input>';
+      shadow.firstChild.onclick = () => {
+        events.push(shadow.activeElement === shadow.firstChild);
+        shadow.lastChild.focus();
+      };
+      document.body.append(dialog);
+      dialog.showModal();
+    `);
+    await start();
+    await press("a");
+    assert.deepEqual(await run("[events, shadow.activeElement === shadow.lastChild, shadow.firstChild.hasAttribute('tabindex')]"),
+      [[true], true, false]);
+    await run("dialog.close()");
+  });
+
+  await t.test("focus revalidates before click and preserves author tabindex and editable behavior", async () => {
+    await run(`
+      document.body.innerHTML = '<div role="button" id="action" tabindex="2">Run</div><textarea id="editor"></textarea>';
+      events.length = 0;
+      action.onfocus = () => action.setAttribute('aria-disabled', 'true');
+      action.onclick = editor.onclick = () => events.push('clicked');
+    `);
+    await start();
+    await press("a");
+    assert.deepEqual(await run("[events, document.activeElement.id, action.tabIndex]"), [[], "action", 2]);
+    await start();
+    await press("a");
+    assert.deepEqual(await run("[events, document.activeElement.id, editor.value]"), [[], "editor", ""]);
+  });
+
+  const boxes = () => run(`Array.from(document.documentElement.lastChild.shadowRoot.children, label => {
+    const {left, top, right, bottom} = label.getBoundingClientRect();
+    return {left, top, right, bottom, transparent: getComputedStyle(label).pointerEvents === 'none'};
+  })`);
+  await t.test("measured labels clear dense icons and text, stay on screen and don't move on filtering", async () => {
+    await run(`
+      document.body.innerHTML = '<style>button {position:fixed; padding:0; width:16px; height:20px}</style>' +
+        Array.from({length:10}, (_, i) => '<button style="left:' + (100 + i * 18) + 'px;top:80px">★</button>').join('') +
+        '<button style="right:0;bottom:0;width:150px">Open settings</button>';
+    `);
+    await start();
+    const labels = await boxes();
+    const targets = await run("Array.from(document.querySelectorAll('button'), b => b.getBoundingClientRect().toJSON())");
+    const [width, height] = await run("[innerWidth, innerHeight]");
+    assert.equal(labels.length, 11);
+    for (const [i, box] of labels.entries()) {
+      assert.ok(box.transparent);
+      assert.ok(box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height);
+      const gap = other => Math.max(box.left - other.right, other.left - box.right, box.top - other.bottom, other.top - box.bottom);
+      assert.ok(gap(targets[i]) <= 5, `label ${i} adjacent`);
+      assert.ok(targets.every(target => gap(target) >= 0), `label ${i} clear of controls`);
+      assert.ok(labels.slice(0, i).every(label => gap(label) >= 0), `label ${i} clear of other labels`);
+    }
+    await press("s");
+    assert.deepEqual(await boxes(), labels.slice(9));
+    await press("Escape");
+  });
+
+  for (const rows of [1, 2]) {
+    await t.test(`dense toolbar at viewport top: ${rows} row(s) leave icons and labels clear`, async () => {
+      await run(`
+        document.body.innerHTML = '<style>button {position:fixed; padding:0; width:16px; height:20px}</style>' +
+          Array.from({length:${rows * 10}}, (_, i) => '<button style="left:' + (100 + i % 10 * 18) +
+            'px;top:' + (Math.floor(i / 10) * 22) + 'px">★</button>').join('');
+      `);
+      await start();
+      const badges = await boxes();
+      const controls = await run("Array.from(document.querySelectorAll('button'), b => b.getBoundingClientRect().toJSON())");
+      assert.equal(badges.length, controls.length);
+      for (const [i, badge] of badges.entries()) {
+        const clear = r => badge.right <= r.left || badge.left >= r.right || badge.bottom <= r.top || badge.top >= r.bottom;
+        const icon = controls[i];
+        assert.ok((badge.left <= icon.x + 8 && badge.right >= icon.x + 8) ||
+          (badge.top <= icon.y + 10 && badge.bottom >= icon.y + 10), `badge ${i} aligned with icon`);
+        assert.ok(controls.every(clear), `badge ${i} clear of icons`);
+        assert.ok(badges.slice(0, i).every(clear), `badge ${i} clear of other badges`);
+      }
+      await press("Escape");
+    });
+  }
+
+  await t.test("labels beside a wrapped link leave all lines readable", async () => {
+    await run(`document.body.innerHTML = '<div style="position:fixed;left:100px;top:0"><a href="#">Open<br>settings</a></div>'`);
+    await start();
+    const clear = await run(`(() => {
+      const box = document.documentElement.lastChild.shadowRoot.firstChild.getBoundingClientRect();
+      return [...document.querySelector('a').getClientRects()].every(r =>
+        box.right <= r.left || box.left >= r.right || box.bottom <= r.top || box.top >= r.bottom);
+    })()`);
+    assert.equal(clear, true, 'label intersects link text');
+    await press("Escape");
+  });
 });

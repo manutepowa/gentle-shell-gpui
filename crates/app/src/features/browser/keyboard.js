@@ -26,7 +26,8 @@ function targetPoint(el) {
 	}
 	// Use the exposed part of a wrapped or partially clipped control. Hit-test
 	// from the document, not just its shadow root: a sibling may cover the host.
-	for (const rect of el.getClientRects()) {
+	const rects = el.getClientRects();
+	for (const rect of rects) {
 		const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
 		const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
 		if (left >= right || top >= bottom) continue;
@@ -46,7 +47,7 @@ function targetPoint(el) {
 				hit = child;
 			}
 			for (; hit; hit = parent(hit)) {
-				if (hit === el) return { x, y };
+				if (hit === el) return { x, y, left, right, top, bottom, rects };
 				if (interactive(hit, role(hit)) || hit.onclick) break;
 			}
 		}
@@ -59,6 +60,69 @@ function collect(root) {
 		if (point) matches.push({ el, ...point });
 		if (el.shadowRoot) collect(el.shadowRoot);
 	}
+}
+
+function overlap(a, b) {
+	return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+		Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+}
+
+function placeLabels() {
+	// Measure after opening the popover. Batch the reads before positioning;
+	// filtering only removes labels, so the surviving codes never jump.
+	const sizes = matches.map(({ label }) => label.getBoundingClientRect());
+	const viewport = overlay.getBoundingClientRect();
+	// Protect every line of wrapped text, not just the fragment we hit.
+	const obstacles = matches.flatMap(({ rects }) => [...rects]);
+	const placed = [];
+	matches.forEach((target, i) => {
+		const { width, height } = sizes[i];
+		const { x, y, left, right, top, bottom } = target;
+		const gap = 2;
+		const above = top - height - gap, below = bottom + gap;
+		const before = left - width - gap, after = right + gap;
+		const cx = x - width / 2, cy = y - height / 2;
+		let best, least = Infinity;
+		function consider(px, py) {
+			const l = Math.max(0, Math.min(px, viewport.width - width));
+			const t = Math.max(0, Math.min(py, viewport.height - height));
+			const box = { left: l, top: t, right: l + width, bottom: t + height };
+			// If space runs out, keep codes distinct and minimize occlusion.
+			let cost = overlap(box, target);
+			for (const other of placed) {
+				cost += overlap(box, other) * 4;
+				if (cost >= least) return;
+			}
+			for (const rect of obstacles) {
+				cost += overlap(box, rect);
+				if (cost >= least) return;
+			}
+			best = box;
+			least = cost;
+		}
+		// Anchor to the hit-tested fragment, not the center of the whole
+		// element. Try the corners too for tight rows and viewport edges.
+		for (const [px, py] of [
+			[cx, above], [cx, below], [before, cy], [after, cy],
+			[left, above], [right - width, above], [left, below], [right - width, below],
+			[before, top], [after, top], [before, bottom - height], [after, bottom - height],
+		]) {
+			consider(px, py);
+			if (!least) break;
+		}
+		// A toolbar against an edge may need staggered lanes. Keep the
+		// badge aligned with its icon and limit how far it can travel.
+		for (let lane = 1; least && lane <= 4; lane++) {
+			const dx = lane * (width + gap), dy = lane * (height + gap);
+			if (above >= dy) consider(cx, above - dy);
+			if (least && below + dy + height <= viewport.height) consider(cx, below + dy);
+			if (least && before >= dx) consider(before - dx, cy);
+			if (least && after + dx + width <= viewport.width) consider(after + dx, cy);
+		}
+		placed.push(best);
+		target.label.style.left = `${best.left}px`;
+		target.label.style.top = `${best.top}px`;
+	});
 }
 
 function start() {
@@ -82,9 +146,7 @@ function start() {
 		const label = document.createElement("span");
 		label.textContent = code;
 		label.style.cssText = "position:absolute;background:Highlight;color:HighlightText;" +
-			"font:bold 13px/18px monospace;padding:0 3px;border-radius:4px;transform:translate(-50%,-50%);" +
-			`left:clamp(${width * 5 + 3}px,${match.x}px,100% - ${width * 5 + 3}px);` +
-			`top:clamp(9px,${match.y}px,100% - 9px)`;
+			"font:bold 13px/18px monospace;padding:0 3px;border-radius:4px;pointer-events:none";
 		root.append(label);
 		match.label = label;
 		match.code = code;
@@ -94,6 +156,7 @@ function start() {
 	overlay.setAttribute("popover", "manual");
 	document.documentElement.append(overlay);
 	overlay.showPopover?.();
+	placeLabels();
 }
 
 function choose(key) {
@@ -108,7 +171,22 @@ function choose(key) {
 	if (code !== prefix) return;
 	cancel();
 	if (!targetPoint(el)) return;
-	el.focus({ preventScroll: true });
+	// Role and onclick targets may not be focusable. Keep tabindex until
+	// blur: removing it immediately can send the next key back to the body.
+	if (el.tabIndex < 0 && !el.hasAttribute("tabindex") && !el.isContentEditable) {
+		el.tabIndex = -1;
+		const restore = () => {
+			if (el.getAttribute("tabindex") === "-1") el.removeAttribute("tabindex");
+		};
+		el.addEventListener("blur", restore, { once: true });
+		el.focus({ preventScroll: true });
+		if (!el.matches(":focus")) {
+			el.removeEventListener("blur", restore);
+			restore();
+		}
+	} else {
+		el.focus({ preventScroll: true });
+	}
 	const textField = el.matches("textarea") ||
 		(el.matches("input") && /^(text|search|email|url|tel|password|number)$/.test(el.type));
 	if (el.isContentEditable || (textField && !el.readOnly)) return;

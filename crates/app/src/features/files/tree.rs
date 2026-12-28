@@ -2005,11 +2005,15 @@ impl FileTreeView {
             // Not while a name field is open: its keys are its own.
             .when(self.editing.is_none(), |d| {
                 let ctx = if crate::shared::vim_keys::enabled(cx) {
-                    "FileTree vim"
+                    "FileTree vim GentleScroll"
                 } else {
-                    "FileTree"
+                    "FileTree GentleScroll"
                 };
-                d.key_context(ctx)
+                crate::shared::keyboard_scroll::surface(
+                    d.key_context(ctx),
+                    &self.scroll.0.borrow().base_handle,
+                    cx,
+                )
             })
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::open_to_side))
@@ -2746,6 +2750,37 @@ mod show_ignored_tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[gpui::test]
+    fn half_page_keeps_the_selected_file(cx: &mut gpui_kit::TestAppContext) {
+        let dir = Scratch::new();
+        for ix in 0..150 {
+            std::fs::write(dir.0.join(format!("{ix}.txt")), "").unwrap();
+        }
+        cx.update(|cx| {
+            super::super::keyboard_scroll_tests::init(cx);
+            cx.set_global(super::ShowIgnored {
+                value: false,
+                path: None,
+            });
+        });
+        let (tree, cx) =
+            cx.add_window_view(|window, cx| super::FileTreeView::new(dir.0.clone(), window, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| tree.update(cx, |tree, cx| tree.focus_files(window, cx)));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        let (scroll, selected) = tree.read_with(cx, |tree, _| {
+            (tree.scroll.clone(), tree.selected.clone().unwrap())
+        });
+        super::super::keyboard_scroll_tests::half_page(&scroll, cx);
+        cx.update(|window, cx| {
+            let tree = tree.read(cx);
+            assert!(tree.focus.is_focused(window));
+            assert_eq!(tree.selected.as_ref(), Some(&selected));
+        });
     }
 
     #[gpui::test]

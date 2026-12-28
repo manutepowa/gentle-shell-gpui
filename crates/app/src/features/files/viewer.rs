@@ -33,6 +33,7 @@ use gpui_kit::*;
 
 use super::{content_language, file_icon, human_size, mermaid};
 use crate::features::git::{self, Folder};
+use crate::shared::keyboard_scroll::on_scroll;
 use crate::shared::language;
 use crate::shared::pane::{CloseViewer, ShowInPane};
 use crate::shared::ui;
@@ -83,7 +84,8 @@ pub struct FileView {
     path: PathBuf,
     /// Breadcrumb: muted prefix, bold leaf.
     crumbs: (String, String),
-    diff: bool,
+    /// Exists while loading too: the workspace retains its focus handle.
+    diff: Option<Entity<DiffState>>,
     /// Where a diff comes from, to load it again past its size limit;
     /// `None` in file mode.
     patch: Option<PatchSource>,
@@ -239,7 +241,7 @@ impl FileView {
                 ..Meta::default()
             },
             path,
-            diff: false,
+            diff: None,
             patch: None,
             commit: None,
             body: Body::Loading,
@@ -279,7 +281,7 @@ impl FileView {
                 ..Meta::default()
             },
             path,
-            diff: false,
+            diff: None,
             patch: None,
             commit: None,
             body: Body::Loading,
@@ -573,6 +575,9 @@ impl FileView {
         let short = commit
             .as_ref()
             .map(|(hash, _)| hash.get(..7).unwrap_or(hash).to_string());
+        // The diff's native scroll actions check actual focus, not just
+        // their dispatch target. Keep the loading handle through set_files.
+        let diff = cx.new(|cx| DiffState::new([], cx));
         let mut this = Self {
             meta: Meta {
                 language: content_language(&abs).1,
@@ -584,7 +589,8 @@ impl FileView {
             },
             path: abs,
             crumbs,
-            diff: true,
+            focus: diff.focus_handle(cx),
+            diff: Some(diff),
             patch: Some(PatchSource {
                 root,
                 rel: rel_text,
@@ -594,7 +600,6 @@ impl FileView {
             body: Body::Loading,
             edit: None,
             markdown: None,
-            focus: cx.focus_handle(),
             header_width: Rc::default(),
             diff_mode: DiffMode::Unified,
             diff_wrap: None,
@@ -639,7 +644,7 @@ impl FileView {
 
     /// Over a soft size limit, the notice's button: load it all the same.
     fn load_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diff {
+        if self.diff.is_some() {
             self.load_diff(true, window, cx);
         } else if self.remote.is_some() {
             self.load_there(true, window, cx);
@@ -658,7 +663,7 @@ impl FileView {
             .unwrap_or_else(|| self.path.display().to_string());
         if let Some(short) = &self.commit {
             format!("{name} · {short}").into()
-        } else if self.diff {
+        } else if self.diff.is_some() {
             format!("{name} · diff").into()
         } else if self.edit.as_ref().is_some_and(|e| e.dirty) {
             format!("{name} •").into()
@@ -717,8 +722,12 @@ impl FileView {
                 } else {
                     file
                 };
-                let mode = self.diff_mode;
-                self.body = Body::Diff(cx.new(|cx| DiffState::new([file], cx).with_mode(mode)));
+                let diff = self.diff.as_ref().expect("patch belongs to a diff pane");
+                diff.update(cx, |state, cx| {
+                    state.set_mode(self.diff_mode, cx);
+                    state.set_files([file], cx);
+                });
+                self.body = Body::Diff(diff.clone());
             }
             Err(notice) => self.show_notice(notice, cx),
         }
@@ -1095,6 +1104,33 @@ impl FileView {
                 editor.update(cx, |editor, cx| editor.focus(window, cx));
             }
             _ => self.focus.focus(window, cx),
+        }
+    }
+
+    fn scroll_file(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) {
+        let Body::Code(editor) = &self.body else {
+            return;
+        };
+        if let Some(md) = &self.markdown
+            && (md.mode == MdMode::Preview
+                || (md.mode == MdMode::Split
+                    && md
+                        .preview
+                        .read(cx)
+                        .focus_handle()
+                        .contains_focused(window, cx)))
+        {
+            md.preview.update(cx, |preview, cx| {
+                let list = preview.list_state();
+                let half = list.viewport_bounds().size.height * 0.5;
+                list.scroll_by(if down { half } else { -half });
+                cx.notify();
+            });
+        } else if self.focus.is_focused(window) || editor.focus_handle(cx).is_focused(window) {
+            editor.update(cx, |state, cx| {
+                let half = f64::from(f32::from(state.input_bounds().size.height)) * 0.5;
+                state.scroll_by_y_f64(if down { -half } else { half }, cx);
+            });
         }
     }
 
@@ -1797,17 +1833,57 @@ impl Render for FileView {
                 .into_any_element(),
         };
         let banner = self.render_banner(cx);
-        v_flex()
-            .key_context(CONTEXT)
-            .track_focus(&self.focus)
+        let body = div().flex_1().min_h_0().overflow_hidden().child(body);
+        let pane = v_flex()
+            .key_context("GentleFileView GentleScroll")
+            // Once loaded, the diff itself tracks this very same handle.
+            .when(!matches!(self.body, Body::Diff(_)), |pane| {
+                pane.track_focus(&self.focus)
+            })
             .on_action(cx.listener(Self::save))
             .size_full()
             .min_h_0()
             .child(self.render_header(window, cx))
             .when_some(banner, |d, banner| {
                 d.child(ui::appear("file-view-banner", banner))
+            });
+        if let Body::Diff(state) = &self.body {
+            // gpui-component 1.0 keeps the diff list private. Use its registered
+            // scroll actions (1.5 rem per step), not source-line navigation:
+            // the latter can expand folds and skips rows from the other side.
+            let focus = state.focus_handle(cx);
+            let steps = Rc::new(Cell::new(0));
+            let measured = steps.clone();
+            let body = body.on_children_prepainted(move |children, window, _| {
+                if let Some(bounds) = children.first() {
+                    let half = bounds.size.height * 0.5;
+                    measured.set((half / (window.rem_size() * 1.5)).round() as usize);
+                }
+            });
+            on_scroll(pane.child(body), cx, move |_, down, window, cx| {
+                let name = if down {
+                    "diff::ScrollDown"
+                } else {
+                    "diff::ScrollUp"
+                };
+                let focus = focus.clone();
+                let steps = steps.get();
+                cx.defer_in(window, move |_, window, cx| {
+                    if focus.is_focused(window)
+                        && let Ok(action) = cx.build_action(name, None)
+                    {
+                        for _ in 0..steps {
+                            focus.dispatch_action(action.as_ref(), window, cx);
+                        }
+                    }
+                });
             })
-            .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+        } else {
+            pane.child(body)
+                .when(matches!(self.body, Body::Code(_)), |pane| {
+                    on_scroll(pane, cx, Self::scroll_file)
+                })
+        }
     }
 }
 
@@ -2629,6 +2705,152 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[gpui::test]
+    fn editor_half_page_keeps_selection_direction_and_horizontal_offset(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{Focusable as _, point, px};
+
+        cx.update(super::super::keyboard_scroll_tests::init);
+        let dir = temp_dir("keyboard-scroll");
+        let path = dir.join("wide.txt");
+        fs::write(&path, format!("{}\n", "x".repeat(500)).repeat(200)).unwrap();
+        let (view, cx) =
+            cx.add_window_view(move |window, cx| super::FileView::open(path, window, cx));
+        // A pane opened before its editor was available restores this handle.
+        let pane = view.read_with(cx, |view, _| view.focus.clone());
+        cx.run_until_parked();
+        let editor = view.read_with(cx, |view, _| match &view.body {
+            super::Body::Code(editor) => editor.clone(),
+            _ => panic!("expected editor"),
+        });
+        cx.update(|window, cx| {
+            editor.update(cx, |state, cx| {
+                state.focus(window, cx);
+                state.set_selected_range_with_direction(20..25, true, cx);
+                state.set_scroll_offset(point(px(-40.), px(0.)), cx);
+            });
+        });
+        cx.run_until_parked();
+        let half = editor.read_with(cx, |state, _| state.input_bounds().size.height * 0.5);
+        assert!(half > px(0.));
+        for (keys, y) in [("alt-shift-j", -half), ("alt-shift-k", px(0.))] {
+            let focus = if keys == "alt-shift-k" {
+                cx.update(|window, cx| window.focus(&pane, cx));
+                cx.run_until_parked();
+                pane.clone()
+            } else {
+                cx.update(|_, cx| editor.focus_handle(cx))
+            };
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                assert!(focus.is_focused(window));
+                let state = editor.read(cx);
+                assert_eq!(state.scroll_offset(), point(px(-40.), y));
+                assert_eq!(state.selected_range(), 20..25);
+                assert!(state.is_selection_reversed());
+            });
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[gpui::test]
+    fn split_markdown_scrolls_the_focused_preview_only(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::px;
+
+        cx.update(super::super::keyboard_scroll_tests::init);
+        let dir = temp_dir("keyboard-preview");
+        let path = dir.join("notes.md");
+        fs::write(&path, "Paragraph.\n\n".repeat(200)).unwrap();
+        let (view, cx) =
+            cx.add_window_view(move |window, cx| super::FileView::open(path, window, cx));
+        cx.run_until_parked();
+        let (preview, editor) = view.update(cx, |view, cx| {
+            let md = view.markdown.as_mut().unwrap();
+            md.mode = super::MdMode::Split;
+            cx.notify();
+            let super::Body::Code(editor) = &view.body else {
+                panic!("expected editor")
+            };
+            (md.preview.clone(), editor.clone())
+        });
+        cx.run_until_parked();
+        let list = cx.update(|window, cx| {
+            let preview = preview.read(cx);
+            let focus = preview.focus_handle().clone();
+            let list = preview.list_state().clone();
+            window.focus(&focus, cx);
+            list
+        });
+        cx.run_until_parked();
+        let half = list.viewport_bounds().size.height * 0.5;
+        assert!(half > px(0.));
+        for (keys, y) in [("alt-shift-j", -half), ("alt-shift-k", px(0.))] {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            assert_eq!(list.scroll_px_offset_for_scrollbar().y, y);
+            assert_eq!(editor.read_with(cx, |e, _| e.scroll_offset().y), px(0.));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[gpui::test]
+    fn diff_scroll_preserves_the_loading_panes_focus_and_selection(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::Focusable as _;
+        use gpui_kit::component::diff::{DiffLineRange, DiffSide};
+
+        let Some(dir) = crate::features::git::tests::stat_dirty_repo("keyboard-diff") else {
+            return;
+        };
+        cx.update(super::super::keyboard_scroll_tests::init);
+        let root = dir.to_path_buf();
+        let path = root.join("new.txt");
+        fs::write(&path, "line\n".repeat(200)).unwrap();
+        let mut captured = None;
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let view = super::FileView::diff(root, path, window, cx);
+            let focus = view.focus_handle(cx);
+            window.focus(&focus, cx);
+            captured = Some(focus);
+            view
+        });
+        let pane = captured.unwrap();
+        cx.run_until_parked();
+        let diff = view.read_with(cx, |view, _| match &view.body {
+            super::Body::Diff(diff) => diff.clone(),
+            _ => panic!("expected diff"),
+        });
+        let selection = diff.update(cx, |state, cx| {
+            let path = state.files()[0].path().clone();
+            let range = DiffLineRange::new(path, DiffSide::Modified, 1, 3);
+            state.set_selected_lines(Some(range.clone()), cx);
+            range
+        });
+        cx.run_until_parked();
+        for keys in ["alt-shift-j", "alt-shift-k"] {
+            if keys == "alt-shift-k" {
+                cx.update(|window, cx| window.blur(cx));
+                cx.run_until_parked();
+                cx.update(|window, cx| window.focus(&pane, cx));
+                cx.run_until_parked();
+            }
+            cx.update(|window, _| assert!(pane.is_focused(window)));
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                assert!(pane.is_focused(window));
+                let state = diff.read(cx);
+                let top = state.top_visible_line(DiffSide::Modified).unwrap().line();
+                assert_eq!(top > 1, keys == "alt-shift-j");
+                assert_eq!(state.selected_lines().as_ref(), Some(&selection));
+            });
+        }
+        fs::remove_dir_all(dir.path()).unwrap();
     }
 
     fn entries(dir: &std::path::Path) -> Vec<String> {

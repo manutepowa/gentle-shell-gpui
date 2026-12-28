@@ -3,6 +3,8 @@
 //! (editable, syntax-highlighted file — ⌘S saves — or read-only diff pane).
 
 mod changes;
+#[cfg(test)]
+mod keyboard_scroll_tests;
 mod listing;
 mod mermaid;
 mod ops;

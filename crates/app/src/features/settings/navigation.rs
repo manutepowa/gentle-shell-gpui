@@ -500,6 +500,7 @@ fn search_field(filter: &Entity<InputState>, query: &str, cx: &mut Context<Setti
             div()
                 .flex_1()
                 .min_w_0()
+                .child(crate::shared::ui::click_target())
                 .child(Input::new(filter).appearance(false).small()),
         )
         .when(!query.is_empty(), |field| {
@@ -542,6 +543,7 @@ fn nav_row(
         .cursor_pointer()
         .hover(|row| row.bg(ui::surface_hover()))
         .when(active, |row| row.bg(ui::accent().opacity(0.12)))
+        .child(crate::shared::ui::click_target())
         .on_click(on_click)
         .child(
             h_flex()

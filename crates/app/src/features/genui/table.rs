@@ -380,6 +380,7 @@ impl PanelView {
                     .max_w(rems(280. / 16.))
                     .h(rems(28. / 16.))
                     .child(Icon::new(IconName::Search).xsmall().text_color(ui::faint()))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(filter).appearance(false).xsmall())
             }))
             .child(div().flex_1())
@@ -406,12 +407,16 @@ impl PanelView {
             .text_color(ui::muted())
             .when(selectable, |d| {
                 d.child(
-                    div().w(rems(18. / 16.)).flex_shrink_0().child(
-                        Checkbox::new("genui-table-all")
-                            .xsmall()
-                            .checked(all_selected)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_all(cx))),
-                    ),
+                    div()
+                        .w(rems(18. / 16.))
+                        .flex_shrink_0()
+                        .child(crate::shared::ui::click_target())
+                        .child(
+                            Checkbox::new("genui-table-all")
+                                .xsmall()
+                                .checked(all_selected)
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_all(cx))),
+                        ),
                 )
             })
             .children(table.columns.iter().enumerate().map(|(i, column)| {
@@ -448,6 +453,7 @@ impl PanelView {
                     .when(arrow.is_some(), |d| d.text_color(ui::fg()))
                     .child(div().min_w_0().truncate().child(column.label.clone()))
                     .children(arrow.map(|a| Icon::new(a).xsmall().text_color(ui::accent())))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.cycle_sort(&key, cx)))
                     .test_support()
             }))
@@ -568,6 +574,7 @@ impl PanelView {
                     .aria_label(table.row_label(&row.id))
                     .aria_selected(selected)
                     .cursor_pointer()
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_row(&id, cx)))
             })
             .hover(|d| d.bg(ui::surface_hover()));
@@ -583,6 +590,7 @@ impl PanelView {
                     .w(rems(18. / 16.))
                     .flex_shrink_0()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(crate::shared::ui::click_target())
                     .child(
                         Checkbox::new(SharedString::from(format!("genui-check-{}", row.id)))
                             .xsmall()
@@ -601,6 +609,7 @@ impl PanelView {
                     .w_full()
                     .h(rems(26. / 16.))
                     .border_color(ui::accent().opacity(0.6))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&edit.input).appearance(false).xsmall())
                     .into_any_element(),
                 None => self.render_cell(&row.id, column, wrap, cx),
@@ -657,6 +666,7 @@ impl PanelView {
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(ask_tip.clone()).build(window, cx)
                 })
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.ask(&format!("the row “{label}” ({ask_id})"), cx);
@@ -730,6 +740,7 @@ impl PanelView {
                     .role(Role::Link)
                     .aria_label(text.clone())
                     .child(text)
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         cx.open_url(&url);

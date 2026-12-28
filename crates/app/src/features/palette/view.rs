@@ -57,6 +57,7 @@ impl PaletteView {
                             .text_color(ui::muted())
                             .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_category(category, window, cx)
                     }))
@@ -98,6 +99,9 @@ impl PaletteView {
             .when(selected, |d| d.bg(ui::raised()))
             .when(!selected && !pending, |d| {
                 d.hover(|s| s.bg(ui::surface_hover()))
+            })
+            .when(!pending && self.renaming.is_none(), |d| {
+                d.child(crate::shared::ui::click_target())
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.renaming.is_none() {
@@ -141,7 +145,12 @@ impl PaletteView {
                     ui::field()
                         .h(rems(30. / 16.))
                         .w(rems(280. / 16.))
-                        .child(div().flex_1().child(Input::new(&state).appearance(false)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(crate::shared::ui::click_target())
+                                .child(Input::new(&state).appearance(false)),
+                        )
                         .child(
                             ui::key_button("palette-rename-enter", "↵")
                                 .aria_label(language::text(cx, "palette.row.rename"))
@@ -420,6 +429,7 @@ impl Render for PaletteView {
                         div()
                             .flex_1()
                             .text_size(rems(1.))
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&self.query).appearance(false)),
                     )
                     .child(

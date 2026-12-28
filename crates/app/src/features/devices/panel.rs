@@ -497,6 +497,7 @@ impl DevicePanel {
                         d.text_color(ui::muted())
                             .hover(|s| s.bg(ui::surface_hover().opacity(0.6)))
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.picking = false;
                         this.activate(i, cx);
@@ -534,6 +535,7 @@ impl DevicePanel {
                                 ))
                                 .build(window, cx)
                             })
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.close_tab(i, cx);
@@ -669,6 +671,7 @@ impl DevicePanel {
                     .rounded(rems(8. / 16.))
                     .cursor_pointer()
                     .hover(|s| s.bg(ui::surface_hover()))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.open(open.clone(), cx)))
                     .child(platform_icon(device.platform, ui::petal()))
                     .child(

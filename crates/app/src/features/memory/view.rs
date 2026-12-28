@@ -125,6 +125,8 @@ impl MemoryView {
                         menu.item(
                             PopupMenuItem::element(move |_, _| {
                                 h_flex()
+                                    .id(SharedString::from(label.clone()))
+                                    .child(crate::shared::ui::click_target())
                                     .w_full()
                                     .gap_3()
                                     .child(div().flex_1().min_w_0().truncate().child(label.clone()))
@@ -196,6 +198,7 @@ impl Render for MemoryView {
                         d.bg(ui::raised()).border_color(ui::border_strong())
                     })
                     .when(!active, |d| d.hover(|d| d.bg(ui::surface_hover())))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = Some(id);
                         cx.notify();
@@ -509,6 +512,7 @@ impl Render for MemoryView {
                             .flex_1()
                             .min_w_0()
                             .child(Icon::new(IconName::Search).small().text_color(ui::faint()))
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&self.query).appearance(false).small()),
                     )
                     // Scope and reload share a row: docked, under the search,

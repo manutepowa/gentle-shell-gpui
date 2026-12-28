@@ -336,6 +336,7 @@ impl SettingsView {
                             .small()
                             .text_color(ui::faint()),
                     )
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&self.runs_on.command).appearance(false).small()),
             )
             .into_any_element(),
@@ -415,6 +416,7 @@ impl SettingsView {
                 .cursor_pointer()
                 .when(selected, |d| d.bg(ui::raised()))
                 .when(!selected, |d| d.hover(|s| s.bg(ui::surface_hover())))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.choose_runs_on(
                         Backend::Wsl {

@@ -325,6 +325,7 @@ impl PanelView {
                             .text_size(px(10.5 * scale * ui::code_scale()))
                             .line_height(px(13. * scale * ui::code_scale()))
                             .child(text)
+                            .child(crate::shared::ui::click_target())
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -406,6 +407,7 @@ impl PanelView {
             .rounded_t(px((look::CARD_RADIUS - 1.) * scale))
             .bg(tone.opacity(0.14))
             .cursor(CursorStyle::OpenHand)
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -498,6 +500,7 @@ impl PanelView {
                 .when(row_picked, |d| d.bg(ui::accent().opacity(0.10)))
                 .hover(|d| d.bg(ui::surface_hover()))
                 .cursor_pointer()
+                .child(crate::shared::ui::click_target())
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -614,6 +617,7 @@ impl PanelView {
             .role(Role::Link)
             .aria_label(code_ref.text())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.stop_propagation();
                 cx.emit(DiagramEvent::OpenRef(code_ref.clone()));

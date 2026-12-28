@@ -438,6 +438,8 @@ impl PanelView {
                         d.border_color(ui::danger().opacity(0.6))
                     })
                     .when(field.kind != FieldType::Text, |d| d.font_family(ui::mono()))
+                    .id(("hint-input", input.entity_id()))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(input).appearance(false).small())
                     .into_any_element(),
                 _ => div().into_any_element(),
@@ -450,6 +452,8 @@ impl PanelView {
                     .when(error.is_some(), |d| {
                         d.border_color(ui::danger().opacity(0.6))
                     })
+                    .id(("hint-input", input.entity_id()))
+                    .child(crate::shared::ui::click_target())
                     .child(Textarea::new(input).appearance(false))
                     .into_any_element(),
                 _ => div().into_any_element(),
@@ -459,7 +463,13 @@ impl PanelView {
                     let value = f64::from(slider.read(cx).value().start());
                     h_flex()
                         .gap_3()
-                        .child(div().flex_1().child(Slider::new(slider).horizontal()))
+                        .child(
+                            div()
+                                .id(("hint-slider", slider.entity_id()))
+                                .flex_1()
+                                .child(crate::shared::ui::click_target())
+                                .child(Slider::new(slider).horizontal()),
+                        )
                         .child(
                             div()
                                 .min_w(rems(40. / 16.))
@@ -479,20 +489,23 @@ impl PanelView {
                     .gap_1()
                     .child(
                         h_flex().child(
-                            div().min_w_0().debug_selector(move || selector).child(
-                                Checkbox::new(SharedString::from(format!(
-                                    "genui-field-{}",
-                                    field.id
-                                )))
-                                .small()
-                                .checked(checked)
-                                .label(field.label.clone())
-                                .on_click(cx.listener(
-                                    move |this, checked: &bool, _, cx| {
+                            div()
+                                .id(SharedString::from(selector.clone()))
+                                .min_w_0()
+                                .debug_selector(move || selector)
+                                .child(crate::shared::ui::click_target())
+                                .child(
+                                    Checkbox::new(SharedString::from(format!(
+                                        "genui-field-{}",
+                                        field.id
+                                    )))
+                                    .small()
+                                    .checked(checked)
+                                    .label(field.label.clone())
+                                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                         this.set_choice(&id, json!(*checked), cx)
-                                    },
-                                )),
-                            ),
+                                    })),
+                                ),
                         ),
                     )
                     .children(field.help.clone().map(help))
@@ -544,6 +557,7 @@ impl PanelView {
                                 .text_color(if on { ui::fg() } else { ui::muted() })
                                 .child(option.label.clone()),
                         )
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.pick_option(&id, json!(value), window, cx)
                         }))
@@ -611,6 +625,7 @@ impl PanelView {
                                     .whitespace_normal()
                                     .child(option.label.clone()),
                             )
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if multiple {
                                     this.toggle_option(&id, &value, cx)
@@ -655,6 +670,8 @@ impl PanelView {
                     .when(error.is_some(), |d| {
                         d.border_color(ui::danger().opacity(0.6))
                     })
+                    .id(("hint-input", input.entity_id()))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(input).appearance(false).small())
             }))
             .children(error.map(problem))

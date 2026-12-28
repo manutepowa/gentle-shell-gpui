@@ -224,6 +224,7 @@ impl SettingsView {
                         .flex_1()
                         .min_w_0()
                         .child(Icon::new(IconName::Plus).small().text_color(ui::faint()))
+                        .child(crate::shared::ui::click_target())
                         .child(Input::new(&self.package.input).appearance(false).small()),
                 )
                 .child(

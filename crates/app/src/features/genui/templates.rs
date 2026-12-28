@@ -173,6 +173,7 @@ impl Render for TemplatesView {
                     .flex_1()
                     .h(rems(26. / 16.))
                     .border_color(ui::accent().opacity(0.6))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&input).appearance(false).xsmall())
                     .into_any_element(),
                 None => v_flex()

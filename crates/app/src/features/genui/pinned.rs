@@ -74,6 +74,7 @@ pub fn panel(
                             gpui_kit::component::tooltip::Tooltip::new(tip.clone())
                                 .build(window, cx)
                         })
+                        .child(crate::shared::ui::click_target())
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             unpin.emit(DiagramEvent::Pin(false), cx);
@@ -81,6 +82,7 @@ pub fn panel(
                         .test_support(),
                 )
                 // Pinning again brings it to the front.
+                .child(crate::shared::ui::click_target())
                 .on_click(move |_, _, cx| show.emit(DiagramEvent::Pin(true), cx))
                 .test_support()
         }));

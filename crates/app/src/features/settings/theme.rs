@@ -665,6 +665,7 @@ impl SettingsView {
                     cx,
                     "settings.appearance.theme.panel_border_color",
                 ))
+                .map(|picker| div().child(crate::shared::ui::click_target()).child(picker))
         });
         let row = match Grid::QUAD.columns(self.preview_fit()) {
             Some(columns) => {
@@ -817,6 +818,7 @@ impl SettingsView {
                             div()
                                 .flex_1()
                                 .min_w_0()
+                                .child(crate::shared::ui::click_target())
                                 .child(Input::new(&self.theme_search).appearance(false).small()),
                         ),
                 )
@@ -1364,6 +1366,7 @@ fn anchor_picker(selected: Option<usize>, cx: &mut Context<SettingsView>) -> Div
                     ui::faint()
                 }))
                 .tooltip(move |window, cx| ui::tooltip(name.clone()).build(window, cx))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |_, _, _, cx| {
                     edit_background(cx, |c| c.position = position);
                     cx.notify();
@@ -1543,12 +1546,17 @@ fn slider_row(
             .max_w_full()
             .gap_3()
             .child(
-                div().flex_1().min_w_0().child(
-                    Slider::new(slider)
-                        .horizontal()
-                        .disabled(!enabled)
-                        .accessibility_label(label),
-                ),
+                div()
+                    .id(("hint-slider", slider.entity_id()))
+                    .flex_1()
+                    .min_w_0()
+                    .when(enabled, |d| d.child(crate::shared::ui::click_target()))
+                    .child(
+                        Slider::new(slider)
+                            .horizontal()
+                            .disabled(!enabled)
+                            .accessibility_label(label),
+                    ),
             )
             .child(
                 div()
@@ -1718,6 +1726,7 @@ fn theme_card(
         .when(selected, |d| d.bg(ui::accent().opacity(0.08)))
         .cursor_pointer()
         .hover(|d| d.bg(ui::surface_hover()))
+        .child(crate::shared::ui::click_target())
         .on_click(move |_, _, cx| themes::select(index, cx))
         .child(
             v_flex()

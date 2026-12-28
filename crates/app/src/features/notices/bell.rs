@@ -72,6 +72,7 @@ impl RenderOnce for BellTrigger {
             .aria_expanded(self.open)
             // The popover opens on mouse down; listening for the click lets
             // a screen reader press it.
+            .child(crate::shared::ui::click_target())
             .on_click(|_, _, _| {})
             .relative()
             .size(rems(28. / 16.))

@@ -444,9 +444,11 @@ impl DiagramView {
 }
 
 /// A details text field, committed on Enter or when it loses focus.
-fn field_input(input: &Entity<gpui_kit::component::input::InputState>) -> Div {
+fn field_input(input: &Entity<gpui_kit::component::input::InputState>) -> impl IntoElement {
     ui::field()
         .h(rems(28. / 16.))
+        .id(("hint-input", input.entity_id()))
+        .child(crate::shared::ui::click_target())
         .child(Input::new(input).appearance(false).xsmall())
 }
 

@@ -298,6 +298,7 @@ impl BotSheet {
                     .border_1()
                     .border_color(ui::input())
                     .debug_selector(|| "bot-daily-editor".into())
+                    .child(crate::shared::ui::click_target())
                     .child(Textarea::new(editor).appearance(false)),
             );
         let ring = |focus: &FocusHandle| {
@@ -334,6 +335,7 @@ impl BotSheet {
                     .focus_visible(|s| s.border_color(ui::petal()))
                     .cursor_pointer()
                     .debug_selector(move || format!("bot-daily-day-{day}"))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_day(day, cx)))
                     .child(ui::chip(
                         language::text(cx, DAY_NAMES[day as usize]),
@@ -352,6 +354,7 @@ impl BotSheet {
                                 .flex_none()
                                 .w(rems(72. / 16.))
                                 .debug_selector(|| "bot-daily-time".into())
+                                .child(crate::shared::ui::click_target())
                                 .child(Input::new(&schedule.time).appearance(false).small()),
                         )
                         .child(

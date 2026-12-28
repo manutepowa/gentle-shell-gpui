@@ -158,6 +158,7 @@ pub(super) fn panel(
                     .when(unread > 0, |d| {
                         d.child(
                             action("notices-read", mark_all_read)
+                                .child(crate::shared::ui::click_target())
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     read_store.update(cx, |s, cx| {
                                         s.mark_all_read();
@@ -172,6 +173,7 @@ pub(super) fn panel(
                         // Nothing is left to read: close the list instead of
                         // leaving an empty card open.
                         action("notices-clear", clear)
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(
                                 move |state: &mut PopoverState, _, window, cx| {
                                     clear_store.update(cx, |s, cx| {
@@ -238,6 +240,7 @@ pub(super) fn panel(
                 .cursor_pointer()
                 .on_hover(keys.hover(i))
                 .when(i == cursor, |d| d.bg(ui::surface_hover()))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |state: &mut PopoverState, _, window, cx| {
                     open_notice(id, &store, &on_select, &reach, state, window, cx)
                 }))

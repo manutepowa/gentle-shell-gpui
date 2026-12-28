@@ -197,6 +197,7 @@ impl SettingsView {
                             cx.notify();
                         }
                     }))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.previews.pointed = None;
                         pick(index, this, cx);

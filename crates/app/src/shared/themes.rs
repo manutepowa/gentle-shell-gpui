@@ -326,6 +326,9 @@ pub fn read_font(path: &Path, slot: FontSlot) -> Option<String> {
 /// installed ones); invalid values are the defaults.
 pub fn read_fonts(path: &Path) -> Fonts {
     let mut fonts = Fonts::default();
+    if let Some(height) = read_key(path, "terminalLineHeight").and_then(|v| v.as_f64()) {
+        fonts.set_terminal_line_height(height as f32);
+    }
     for slot in FontSlot::ALL {
         fonts.set(slot, read_font(path, slot).map(SharedString::from));
         if !slot.has_size() {
@@ -345,6 +348,11 @@ pub fn read_fonts(path: &Path) -> Fonts {
 /// legacy size (it has no size of its own).
 pub fn write_fonts(path: &Path, fonts: &Fonts) -> std::io::Result<()> {
     let mut object = settings_to_update(path)?;
+    if let Some(height) = fonts.terminal_line_height {
+        object.insert("terminalLineHeight".into(), Value::from(height));
+    } else {
+        object.remove("terminalLineHeight");
+    }
     for slot in FontSlot::ALL {
         match fonts.get(slot).and_then(|f| fonts::normalize(f)) {
             Some(name) => object.insert(slot.key().to_string(), Value::String(name)),
@@ -515,9 +523,21 @@ pub struct Fonts {
     /// interface has no size of its own (see [`FontSlot::has_size`]).
     pub code_size: Option<f32>,
     pub terminal_size: Option<f32>,
+    terminal_line_height: Option<f32>,
 }
 
 impl Fonts {
+    pub fn terminal_line_height(&self) -> f32 {
+        self.terminal_line_height
+            .unwrap_or(fonts::DEFAULT_TERMINAL_LINE_HEIGHT)
+    }
+
+    pub fn set_terminal_line_height(&mut self, height: f32) {
+        self.terminal_line_height = Some(height).filter(|h| {
+            fonts::TERMINAL_LINE_HEIGHT.contains(h) && *h != fonts::DEFAULT_TERMINAL_LINE_HEIGHT
+        });
+    }
+
     pub fn get(&self, slot: FontSlot) -> Option<&SharedString> {
         match slot {
             FontSlot::Interface => self.interface.as_ref(),
@@ -1041,6 +1061,31 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(names, ["settings.json"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn terminal_typography_roundtrips_only_custom_heights() {
+        let dir = scratch("fonts-height");
+        let path = dir.join("settings.json");
+        for height in ["1", "1.5", "2", "0.99", "2.01", "null", "1.3"] {
+            std::fs::write(
+                &path,
+                format!(r#"{{"terminalLineHeight":{height},"theme":"cute"}}"#),
+            )
+            .unwrap();
+            let fonts = read_fonts(&path);
+            write_fonts(&path, &fonts).unwrap();
+            let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(value["theme"], "cute");
+            if matches!(height, "1" | "1.5" | "2") {
+                assert_eq!(fonts.terminal_line_height(), height.parse::<f32>().unwrap());
+                assert_eq!(value["terminalLineHeight"].as_f64(), height.parse().ok());
+            } else {
+                assert_eq!(fonts.terminal_line_height(), 1.3);
+                assert!(value.get("terminalLineHeight").is_none());
+            }
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

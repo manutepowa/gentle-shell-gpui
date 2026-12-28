@@ -45,6 +45,7 @@ struct Spec {
     caption: String,
     family: SharedString,
     size: Pixels,
+    line_height: Pixels,
     /// The size as the user typed it (at 100 % zoom), for the caption.
     points: f32,
     zoom: f32,
@@ -114,6 +115,14 @@ fn desk_tiles(fonts: &Fonts, default_interface: &SharedString, zoom: f32, cx: &A
         family: effective_family(fonts, slot, default_interface),
         size: px(fonts.size(slot) * zoom),
         points: fonts.size(slot),
+        line_height: px(if slot == FontSlot::Terminal {
+            gentle_core::fonts::terminal_cell_height(
+                fonts.size(slot) * zoom,
+                fonts.terminal_line_height(),
+            )
+        } else {
+            fonts.size(slot) * zoom * 1.45
+        }),
         zoom,
     };
     h_flex()
@@ -204,7 +213,7 @@ fn tile(spec: &Spec, glyphs: &'static str, accessory: Option<Div>, preview: Div,
                         .flex_none()
                         .overflow_hidden()
                         .text_size(spec.size)
-                        .line_height(spec.size * 1.45)
+                        .line_height(spec.line_height)
                         .child(preview),
                 ),
         )

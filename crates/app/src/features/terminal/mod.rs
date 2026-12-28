@@ -73,8 +73,10 @@ const DEFAULT_CURSOR: CursorShape = CursorShape::Beam;
 
 /// Font size and padding in px at 100 %; they follow the interface size.
 const FONT_SIZE: f32 = 13.;
-const LINE_HEIGHT: f32 = 1.3;
 const PADDING: f32 = 10.;
+
+/// Installed families are resolved once, never while building a frame.
+static ICON_FONT: std::sync::OnceLock<Option<SharedString>> = std::sync::OnceLock::new();
 
 pub(crate) const INITIAL_GRID: (u16, u16) = (24, 80);
 
@@ -306,9 +308,9 @@ pub struct TerminalView {
     /// Where the pointer is, while it is over the pane: the hover follows
     /// a path that moves under it.
     pointer: Rc<Cell<Option<Point<Pixels>>>>,
-    /// The cell measured for a font size and family; measured again when the
-    /// interface size or the terminal font changes.
-    cell: Option<(Pixels, SharedString, CellMetrics)>,
+    /// Cache by measurement inputs, including the line-height multiplier,
+    /// not the resulting rounded cell dimensions.
+    cell: Option<(Pixels, SharedString, CellMetrics, f32)>,
     selecting: bool,
     /// The buttons whose press went to the program, each at the cell its
     /// last report named: its release follows, there when its cell can't be
@@ -683,7 +685,8 @@ impl TerminalView {
             relay: matches!(launch, Launch::Relay(_)),
         };
         let font_size = font_size(window);
-        let metrics = Self::measure_cell(font_size, window);
+        let line_height = ui::terminal_line_height();
+        let metrics = Self::measure_cell(font_size, line_height, window);
         let geometry = Geometry {
             origin: Point::default(),
             cell: metrics.size,
@@ -811,7 +814,7 @@ impl TerminalView {
             link_menu: None,
             pressed_link: None,
             pointer: Rc::new(Cell::new(None)),
-            cell: Some((font_size, ui::terminal_mono(), metrics)),
+            cell: Some((font_size, ui::terminal_mono(), metrics, line_height)),
             selecting: false,
             reported_buttons: Vec::new(),
             reported_move: None,
@@ -1174,8 +1177,12 @@ impl TerminalView {
         }
     }
 
-    fn measure_cell(font_size: Pixels, window: &mut Window) -> CellMetrics {
+    fn measure_cell(font_size: Pixels, line_height: f32, window: &mut Window) -> CellMetrics {
         let text_system = window.text_system();
+        ICON_FONT.get_or_init(|| {
+            gentle_core::fonts::terminal_icon_family(&text_system.all_font_names())
+                .map(|name| SharedString::from(name.to_owned()))
+        });
         let font_id = text_system.resolve_font(&mono_font());
         let advance = |c: char| text_system.advance(font_id, font_size, c).ok();
         let width = advance('m').map(|s| s.width).unwrap_or(font_size * 0.6);
@@ -1184,23 +1191,31 @@ impl TerminalView {
             .filter_map(|&c| advance(c).map(|s| s.width))
             .collect();
         CellMetrics {
-            size: size(width, px((f32::from(font_size) * LINE_HEIGHT).round())),
+            size: size(
+                width,
+                px(gentle_core::fonts::terminal_cell_height(
+                    font_size.into(),
+                    line_height,
+                )),
+            ),
             monospace: same_advance(width, &probes),
         }
     }
 
-    fn cell_size(&mut self, window: &mut Window) -> CellMetrics {
+    fn cell_size(&mut self, window: &mut Window, line_height: f32) -> CellMetrics {
         let font_size = font_size(window);
         let family = ui::terminal_mono();
         match &self.cell {
-            Some((measured, measured_family, cell))
-                if *measured == font_size && *measured_family == family =>
+            Some((measured, measured_family, cell, measured_height))
+                if *measured == font_size
+                    && *measured_family == family
+                    && *measured_height == line_height =>
             {
                 *cell
             }
             _ => {
-                let cell = Self::measure_cell(font_size, window);
-                self.cell = Some((font_size, family, cell));
+                let cell = Self::measure_cell(font_size, line_height, window);
+                self.cell = Some((font_size, family, cell, line_height));
                 cell
             }
         }
@@ -2184,7 +2199,12 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let line_height = f32::from(self.cell_size(window).size.height).max(1.);
+        let line_height = f32::from(
+            self.cell_size(window, ui::terminal_line_height())
+                .size
+                .height,
+        )
+        .max(1.);
         self.scroll_accum += f32::from(event.delta.pixel_delta(px(line_height)).y);
         let lines = (self.scroll_accum / line_height).trunc() as i32;
         if lines == 0 {
@@ -2454,7 +2474,13 @@ impl Batch {
         }
     }
 
-    fn push(&mut self, text: &str, style: &RunStyle, width: usize) {
+    fn push(
+        &mut self,
+        text: &str,
+        style: &RunStyle,
+        width: usize,
+        icon_font: Option<&SharedString>,
+    ) {
         if self.pending_spaces > 0 {
             // Blank cells between glyphs: never underlined or struck through.
             let plain = RunStyle {
@@ -2470,7 +2496,21 @@ impl Batch {
             self.pending_spaces = 0;
         }
         self.text.push_str(text);
-        self.push_run(text.len(), style);
+        // Non-ASCII cells always start their own batch. Override only the
+        // family: Linux checks the primary face before any fallback list.
+        if !self.ascii
+            && let Some(family) = icon_font
+            && text
+                .chars()
+                .next()
+                .is_some_and(gentle_core::fonts::is_terminal_icon)
+        {
+            let mut run = style.run(text.len());
+            run.font.family = family.clone();
+            self.runs.push(run);
+        } else {
+            self.push_run(text.len(), style);
+        }
         self.next_col += width;
     }
 
@@ -2646,6 +2686,7 @@ fn build_frame(
     let columns = rows.first().map_or(0, |cells| cells.inner.len());
     let hidden = vec![vec![false; columns]; rows.len()];
     let mut bg_run: Option<(usize, usize, usize, Hsla)> = None; // row, start col, end col, color
+    let icon_font = ICON_FONT.get().and_then(Option::as_ref);
     let mut batch: Option<Batch> = None;
     let cell_origin = |row: usize, col: usize| {
         origin + gpui_kit::point(cell.width * col as f32, cell.height * row as f32)
@@ -2798,7 +2839,7 @@ fn build_frame(
                 batch = Some(Batch::new(row, col, ascii));
             }
             if let Some(b) = batch.as_mut() {
-                b.push(text, &style, width);
+                b.push(text, &style, width, icon_font);
             }
         }
     }
@@ -3055,7 +3096,7 @@ fn link_menu_frame(
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::shared::diagnostics::render("TerminalView");
-        let metrics = self.cell_size(window);
+        let metrics = self.cell_size(window, ui::terminal_line_height());
         let cell = metrics.size;
         let font_size = font_size(window);
         let focused = self.focus_handle.is_focused(window);
@@ -5601,6 +5642,35 @@ mod tests {
     }
 
     #[test]
+    fn terminal_typography_keeps_styles_grid_and_utf8_lengths() {
+        let nerd = gpui_kit::SharedString::from("UbuntuMono Nerd Font Mono");
+        let primary = super::mono_font().family;
+        let style = super::RunStyle {
+            color: gpui_kit::rgb(0xffffff).into(),
+            bold: true,
+            italic: true,
+            underline: true,
+            undercurl: false,
+            strike: true,
+        };
+        for (text, available, expected) in [
+            ("a", Some(&nerd), &primary),
+            ("é", Some(&nerd), &primary),
+            ("\u{f418}", None, &primary),
+            ("\u{f418}", Some(&nerd), &nerd),
+            ("\u{f0156}", Some(&nerd), &nerd),
+        ] {
+            let mut batch = super::Batch::new(0, 3, text.is_ascii());
+            batch.push(text, &style, 1, available);
+            let run = &batch.runs[0];
+            assert_eq!(&run.font.family, expected);
+            assert!(style.matches(run));
+            assert_eq!(run.len, text.len());
+            assert_eq!(batch.next_col, 4);
+        }
+    }
+
+    #[test]
     fn frame_batches_keep_glyphs_on_the_grid() {
         let mut term = term_with("\x1b[4mab\x1b[0m  cd 日x\r\n\x1b[41m  \x1b[0m".as_bytes());
         let frame = build_frame(
@@ -6896,6 +6966,7 @@ bind '"\C-v": "handed\n"'
                     size: cell,
                     monospace: true,
                 },
+                crate::shared::ui::terminal_line_height(),
             ));
             *view.geometry.borrow_mut() = super::Geometry {
                 origin: point(px(0.), px(0.)),
@@ -6908,6 +6979,25 @@ bind '"\C-v": "handed\n"'
         });
         cx.run_until_parked();
         (view, cx.clone(), rx)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[gpui::test]
+    fn terminal_typography_reuses_metrics_until_line_height_changes(cx: &mut gpui::TestAppContext) {
+        let (view, mut cx, _rx) = reporting_pane(cx);
+        cx.update(|window, cx| {
+            view.update(cx, |view, _| {
+                assert_eq!(
+                    view.cell_size(window, 1.3).size,
+                    gpui_kit::size(px(2.), px(16.))
+                );
+                let taller = view.cell_size(window, 1.5).size;
+                assert_eq!(taller.height, px(20.));
+                let restored = view.cell_size(window, 1.3).size;
+                assert_eq!(restored.height, px(17.));
+                assert_eq!(restored.width, taller.width);
+            });
+        });
     }
 
     /// Each write the pane handed its PTY since the last read, as text.

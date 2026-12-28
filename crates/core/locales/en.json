@@ -80,6 +80,8 @@
   "settings.appearance.fonts.interface": "Interface font",
   "settings.appearance.fonts.code": "Code font",
   "settings.appearance.fonts.terminal": "Terminal font",
+  "settings.appearance.fonts.line_height": "Terminal line height (1×–2×)",
+  "settings.appearance.fonts.height_changed": "Terminal line height changed to {height}×. Click to undo.",
   "settings.appearance.fonts.default": "Default",
   "settings.appearance.fonts.same_as_code": "Same as code font",
   "settings.appearance.fonts.no_match": "No installed font matches.",

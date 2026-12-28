@@ -388,6 +388,8 @@ static TERMINAL_FONT: RwLock<Option<SharedString>> = RwLock::new(None);
 /// The code and terminal sizes in px at 100 % zoom (f32 bits), set by
 /// `apply_theme`. Render code reads them without a `cx`.
 static CODE_SIZE: AtomicU32 = AtomicU32::new(gentle_core::fonts::DEFAULT_CODE_SIZE.to_bits());
+static TERMINAL_LINE_HEIGHT: AtomicU32 =
+    AtomicU32::new(gentle_core::fonts::DEFAULT_TERMINAL_LINE_HEIGHT.to_bits());
 static TERMINAL_SIZE: AtomicU32 =
     AtomicU32::new(gentle_core::fonts::DEFAULT_TERMINAL_SIZE.to_bits());
 
@@ -422,6 +424,10 @@ pub fn terminal_px(px_at_100: f32, rem: Pixels) -> Pixels {
     let terminal = f32::from_bits(TERMINAL_SIZE.load(Ordering::Relaxed));
     let zoom = f32::from(rem) / REM_AT_100;
     px(px_at_100 * (terminal / gentle_core::fonts::DEFAULT_TERMINAL_SIZE) * zoom)
+}
+
+pub fn terminal_line_height() -> f32 {
+    f32::from_bits(TERMINAL_LINE_HEIGHT.load(Ordering::Relaxed))
 }
 
 fn chosen_or_default(slot: &RwLock<Option<SharedString>>) -> SharedString {
@@ -501,6 +507,7 @@ pub fn apply_theme(cx: &mut App) {
     use themes::FontSlot;
     let code_size = fonts.size(FontSlot::Code);
     CODE_SIZE.store(code_size.to_bits(), Ordering::Relaxed);
+    TERMINAL_LINE_HEIGHT.store(fonts.terminal_line_height().to_bits(), Ordering::Relaxed);
     TERMINAL_SIZE.store(fonts.size(FontSlot::Terminal).to_bits(), Ordering::Relaxed);
     let mode = if p.light {
         ThemeMode::Light

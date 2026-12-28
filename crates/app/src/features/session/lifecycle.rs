@@ -269,6 +269,7 @@ impl SessionView {
                         let tab = tab.clone();
                         Button::new("engram-port-settings")
                             .label(open.clone())
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |note, _, window, cx| {
                                 let _ = tab
                                     .update(cx, |_, cx| cx.emit(super::SessionEvent::OpenRunsOn));
@@ -304,6 +305,7 @@ impl SessionView {
                             Button::new("engram-port-use-free")
                                 .primary()
                                 .label(label.clone())
+                                .child(crate::shared::ui::click_target())
                                 .on_click(cx.listener(move |note, _, window, cx| {
                                     engram::keep_chosen(&backend, free);
                                     let _ = tab.update(cx, |this, cx| this.reload(cx));

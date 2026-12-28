@@ -960,6 +960,7 @@ impl Workspace {
             .when(!self.popups_open(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, window, cx| this.show_command_center(window, cx)))
             .child(Icon::new(IconName::Radar).xsmall().text_color(if shown {
                 ui::petal()

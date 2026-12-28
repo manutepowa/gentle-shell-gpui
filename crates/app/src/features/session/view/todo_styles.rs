@@ -627,6 +627,7 @@ impl SessionView {
             .gap_2()
             .items_center()
             .cursor_pointer()
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, _, cx| this.toggle_todo(cx)))
             .tooltip({
                 let key = if self.todo.open {
@@ -787,6 +788,7 @@ impl SessionView {
                         .text_color(ui::muted())
                         .cursor_pointer()
                         .hover(|d| d.text_color(ui::fg()))
+                        .child(crate::shared::ui::click_target())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
@@ -838,6 +840,7 @@ impl SessionView {
                     )
                     // On press, as the rail's buttons: the panel may redraw
                     // before the release.
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |_, _, _, cx| {
@@ -903,6 +906,7 @@ impl SessionView {
                         row.state().to_string(),
                         language::text(cx, "session.todo.open_in_jobs"),
                     )
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -1000,6 +1004,7 @@ impl SessionView {
             .text_color(ui::muted())
             .cursor_pointer()
             .hover(|d| d.text_color(ui::fg()))
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -1078,6 +1083,7 @@ impl SessionView {
                             .text_color(ui::muted())
                             .cursor_pointer()
                             .hover(|d| d.text_color(ui::fg()))
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.todo.open = !this.todo.open;
                                 cx.notify();
@@ -1132,6 +1138,7 @@ impl SessionView {
             .gap_2()
             .items_center()
             .cursor_pointer()
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, _, cx| this.toggle_todo(cx)))
             .on_drag(
                 TodoCornerDrag(format!("{todo_title} {}", progress.label()).into()),
@@ -1308,6 +1315,7 @@ impl SessionView {
                 };
                 move |window, cx| Tooltip::new(language::text(cx, key)).build(window, cx)
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, _, cx| this.toggle_todo(cx)))
             .child(
                 div()
@@ -1447,6 +1455,7 @@ impl SessionView {
                                             Tooltip::new(language::text(cx, "session.todo.hide"))
                                                 .build(window, cx)
                                         })
+                                        .child(crate::shared::ui::click_target())
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.toggle_todo(cx)),
                                         )

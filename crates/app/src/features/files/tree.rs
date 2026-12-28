@@ -1911,6 +1911,7 @@ impl FileTreeView {
                     cx.notify();
                 }),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_entry(&click, event.click_count(), window, cx)
             }))
@@ -1931,6 +1932,7 @@ impl FileTreeView {
                 .bg(ui::well())
                 .text_size(rems(13. / 16.))
                 .on_action(cx.listener(Self::cancel_edit))
+                .child(crate::shared::ui::click_target())
                 .child(Input::new(&editing.input).appearance(false).xsmall()),
         )
     }
@@ -2049,6 +2051,7 @@ impl FileTreeView {
                 cx.listener(|this, _, window, cx| this.focus.focus(window, cx)),
             )
             .child(body)
+            .child(crate::shared::ui::click_target())
             .vertical_scrollbar(&self.scroll)
             .context_menu(move |menu, window, cx| match tree.upgrade() {
                 Some(tree) => tree.read(cx).context_menu(menu, cx, window.rem_size()),
@@ -2353,6 +2356,7 @@ impl Render for FileTreeView {
             .child(
                 h_flex()
                     .id("file-tree-change-folder")
+                    .child(ui::click_target())
                     .debug_selector(|| "file-tree-change-folder".into())
                     .role(Role::Button)
                     .aria_label(change_folder.clone())
@@ -2495,6 +2499,7 @@ impl Render for FileTreeView {
                     .h(rems(30. / 16.))
                     .cursor_pointer()
                     .hover(|s| s.border_color(ui::petal().opacity(0.45)))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(FileTreeEvent::SearchFiles)))
                     .child(Icon::new(IconName::Search).small().text_color(ui::faint()))
                     .child(
@@ -2549,6 +2554,7 @@ impl Render for FileTreeView {
                             .tooltip(move |window, cx| {
                                 Tooltip::new(branches_tip.clone()).build(window, cx)
                             })
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.set_tab(Tab::Branches, window, cx)
                             }))
@@ -2586,6 +2592,7 @@ impl Render for FileTreeView {
                             .tooltip(move |window, cx| {
                                 Tooltip::new(changes_tip.clone()).build(window, cx)
                             })
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.set_tab(Tab::Changes, window, cx)
                             }))

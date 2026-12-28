@@ -692,6 +692,7 @@ impl SessionView {
                                                                 })
                                                                 .child(label),
                                                         )
+                                                        .child(crate::shared::ui::click_target())
                                                         .on_click(cx.listener(
                                                             move |this, _, _, cx| {
                                                                 if !this.expanded_code.remove(&key)
@@ -1761,6 +1762,7 @@ impl SessionView {
                     .italic()
                     .text_color(ui::muted())
                     .hover(|s| s.text_color(ui::fg()))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(key, cx)))
                     .child(star)
                     // Live, its time counts up once a second.
@@ -2028,6 +2030,7 @@ impl SessionView {
                 .cursor_pointer()
                 .rounded_lg()
                 .hover(|s| s.bg(ui::surface_hover()))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let helper = this.helper_for_run(&agent, prompt.as_deref());
                     this.open_agents(helper, cx);
@@ -2217,6 +2220,7 @@ impl SessionView {
                     .cursor_pointer()
                     .rounded_lg()
                     .hover(|s| s.bg(ui::surface_hover()))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(key, cx)))
             })
             .child(icon)
@@ -2264,6 +2268,7 @@ impl SessionView {
                         .font_family(cx.theme().font_family.clone())
                         .child(subject.hover(|s| s.text_decoration_1()))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(crate::shared::ui::click_target())
                         .on_click(move |event, _, cx| {
                             cx.stop_propagation();
                             paths::open_path(
@@ -2536,6 +2541,7 @@ impl SessionView {
             .text_color(ui::muted())
             .cursor_pointer()
             .hover(|s| s.text_color(ui::fg()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key, cx)))
             .debug_selector(|| format!("fold:{label}"))
             .child(label)
@@ -2585,6 +2591,7 @@ impl SessionView {
             .cursor_pointer()
             .rounded_lg()
             .hover(|s| s.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_group(start, cx)))
             .child(label.flex_1().min_w_0())
             .when_some(time, |this, time| {
@@ -3061,6 +3068,7 @@ impl Render for SessionView {
                                         .text_color(ui::fg())
                                         .text_sm()
                                         .cursor_pointer()
+                                        .child(crate::shared::ui::click_target())
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.history_retry(cx)),
                                         )
@@ -4178,6 +4186,7 @@ fn native_code_header(block: &gpui_kit::base::text::CodeBlock, cx: &App) -> Div 
                 .cursor_pointer()
                 .hover(|s| s.text_color(ui::fg()))
                 .child(language::text(cx, "session.view.copy"))
+                .child(crate::shared::ui::click_target())
                 .on_click(move |_, window, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
                     window.push_notification(

@@ -68,6 +68,7 @@ impl SessionView {
             } else {
                 color
             })
+            .child(crate::shared::ui::click_target())
             .tooltip(tooltip);
         let toggle = weak.clone();
         Popover::new("mode-popover")
@@ -150,6 +151,7 @@ impl SessionView {
                                     Icon::new(IconName::Check).small().text_color(ui::accent()),
                                 )
                             })
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(
                                 move |state: &mut PopoverState, _, window, cx| {
                                     state.dismiss(window, cx);

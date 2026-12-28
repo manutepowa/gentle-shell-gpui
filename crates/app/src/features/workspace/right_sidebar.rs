@@ -773,6 +773,7 @@ impl Workspace {
                     this.shortcut_menu(tool, event.position, window, cx);
                 }),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(
                 cx.listener(move |this, _, window, cx| this.activate_shortcut(tool, window, cx)),
             )
@@ -870,6 +871,7 @@ impl Workspace {
                         ))
                         .build(window, cx)
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_click(
                         cx.listener(|this, _, window, cx| this.toggle_rail_panels(window, cx)),
                     )

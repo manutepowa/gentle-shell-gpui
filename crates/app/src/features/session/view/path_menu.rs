@@ -638,6 +638,7 @@ impl SessionView {
                                                             .child(SharedString::from(row.name)),
                                                     ),
                                             )
+                                            .child(crate::shared::ui::click_target())
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 this.choose_path(
                                                     at, end, &path, &drawn_in, window, cx,

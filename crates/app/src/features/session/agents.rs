@@ -832,6 +832,7 @@ pub(super) fn job_row(
                     .xsmall()
                     .text_color(ui::faint()),
                 )
+                .child(crate::shared::ui::click_target())
                 .on_click(move |_, _, cx| {
                     let _ = view.update(cx, |this, cx| this.toggle_job_output(&id, cx));
                 })
@@ -1706,6 +1707,7 @@ impl SessionView {
                 .cursor_pointer()
                 .when(is_selected, |d| d.bg(ui::raised()))
                 .when(!is_selected, |d| d.hover(|d| d.bg(ui::surface_hover())))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     this.agents_panel.selected = Some(id.clone());
                     if event.click_count() >= 2 {
@@ -2189,6 +2191,7 @@ impl SessionView {
                                 .text_xs()
                                 .cursor_pointer()
                                 .hover(|d| d.bg(ui::surface_hover()))
+                                .child(crate::shared::ui::click_target())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if !this.agents_panel.expanded_tools.remove(&key) {
                                         this.agents_panel.expanded_tools.insert(key.clone());

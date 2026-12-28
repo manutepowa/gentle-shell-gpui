@@ -151,6 +151,7 @@ impl Workspace {
                     Button::new("shell-restart-tabs")
                         .primary()
                         .label(restart)
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |note, _, window, cx| {
                             for (session, _, running) in &behind {
                                 let _ = session.update(cx, |session, cx| {

@@ -467,6 +467,7 @@ impl CanvasView {
                 .text_size(px(font))
                 .line_height(px(font * 1.3))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(crate::shared::ui::click_target())
                 .child(
                     Textarea::new(&edit.input)
                         .appearance(false)
@@ -733,6 +734,7 @@ impl CanvasView {
                         ))
                         .build(window, cx)
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_to(1., cx)))
                     .child(format!("{zoom}%"))
                     .test_support(),
@@ -892,6 +894,7 @@ impl CanvasView {
                             ))
                             .build(window, cx)
                         })
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let fill = this.picks_fill_color();
                             this.restyle(
@@ -1113,6 +1116,7 @@ impl CanvasView {
             .border_1()
             .border_color(ui::border_strong().opacity(0.6))
             .cursor_pointer()
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {
@@ -1203,6 +1207,7 @@ fn tool_button(
         } else {
             ui::fg().opacity(0.85)
         }))
+        .child(crate::shared::ui::click_target())
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
@@ -1247,5 +1252,6 @@ fn option(id: impl Into<ElementId>, active: bool, child: impl IntoElement) -> St
         })
         .when(active, |d| d.bg(ui::accent().opacity(0.14)))
         .when(!active, |d| d.hover(|s| s.bg(ui::surface_hover())))
+        .child(crate::shared::ui::click_target())
         .child(child)
 }

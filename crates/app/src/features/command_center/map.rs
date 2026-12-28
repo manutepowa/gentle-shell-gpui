@@ -1083,6 +1083,7 @@ impl CommandCenter {
                     .flex_1()
                     .max_w(rems(240. / 16.))
                     .min_w(rems(120. / 16.))
+                    .child(crate::shared::ui::click_target())
                     .child(
                         Input::new(&self.map.search)
                             .appearance(false)
@@ -1196,6 +1197,7 @@ impl CommandCenter {
             })
             .cursor_pointer()
             .hover(|choice| choice.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, window, cx| this.choose_card(&key, window, cx)))
     }
 
@@ -1388,6 +1390,7 @@ impl CommandCenter {
                 .child(robot(24., words.color))
                 .child(v_flex().flex_1().min_w_0().child(name).children(task))
                 .child(div().flex_none().text_color(words.color).child(words.state))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.choose_agent(&of, line, &subagent, window, cx)
                 }))
@@ -1413,6 +1416,7 @@ impl CommandCenter {
                 .text_color(ui::muted())
                 .hover(|more| more.text_color(ui::fg()))
                 .child(div().truncate().child(label))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.pressed() {
                         this.toggle_subagents(&key, cx);
@@ -1631,6 +1635,7 @@ impl CommandCenter {
             .child(h_flex().flex_none().gap(rems(3.5 / 16.)).children(dots))
             .child(div().min_w_0().truncate().child(words))
             .child(div().flex_none().underline().text_color(ui::fg()).child(go))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(&machine, cx)))
             .test_support()
             .into_any_element()

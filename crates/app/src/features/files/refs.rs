@@ -688,6 +688,7 @@ impl RefsView {
                     .text_color(ui::faint())
                     .child(count.to_string()),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.collapsed.remove(&section) {
                     this.collapsed.insert(section);
@@ -936,6 +937,7 @@ impl RefsView {
         .aria_label(title.clone())
         .aria_description(described)
         .cursor_pointer()
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener({
             let tree = tree.clone();
             move |this, _, _, cx| this.open_worktree(&tree, cx)
@@ -1047,6 +1049,7 @@ impl RefsView {
             )
             .tooltip(move |window, cx| ui::tooltip(tip.clone()).build(window, cx))
             .cursor_pointer()
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.new_worktree(branch.clone(), true, window, cx)
             }))
@@ -1143,7 +1146,9 @@ impl RefsView {
         .aria_label(branch.name.clone())
         .aria_toggled(current.into())
         .when(current, |d| d.font_weight(FontWeight::SEMIBOLD))
-        .when(!current, |d| d.cursor_pointer())
+        .when(!current, |d| {
+            d.cursor_pointer().child(crate::shared::ui::click_target())
+        })
         .on_click(cx.listener(move |this, _, window, cx| this.checkout(name.clone(), window, cx)))
         .context_menu(move |menu, _, cx| {
             let checkout = {
@@ -1220,6 +1225,7 @@ impl RefsView {
         .role(Role::Button)
         .aria_label(branch.name.clone())
         .cursor_pointer()
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener({
             let tree = tree.clone();
             move |this, _, _, cx| this.open_worktree(&tree, cx)
@@ -1326,6 +1332,7 @@ impl Render for RefsView {
                     ui::field()
                         .h(rems(30. / 16.))
                         .child(Icon::new(IconName::Funnel).small().text_color(ui::faint()))
+                        .child(crate::shared::ui::click_target())
                         .child(Input::new(&self.filter).appearance(false).small())
                         .when(self.busy, |d| {
                             d.child(Spinner::new().xsmall().color(ui::accent()))

@@ -796,6 +796,7 @@ impl ExplorerView {
                     .cursor_pointer()
                     .text_color(if current { ui::fg() } else { ui::muted() })
                     .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.load(path.clone(), None, window, cx)
                     }))
@@ -895,6 +896,7 @@ impl ExplorerView {
             .cursor_pointer()
             .when(selected, |d| d.bg(ui::raised()))
             .when(!selected, |d| d.hover(|s| s.bg(ui::surface_hover())))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.selected = row;
                 if event.click_count() > 1 {
@@ -1234,6 +1236,7 @@ impl Render for ExplorerView {
                         div()
                             .flex_1()
                             .text_size(px(14.))
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&self.filter).appearance(false)),
                     ),
             )

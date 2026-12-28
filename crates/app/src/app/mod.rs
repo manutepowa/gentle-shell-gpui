@@ -27,7 +27,7 @@ use crate::features::workspace::{
 };
 use crate::{
     features::app_update, features::files, features::session, features::workspace,
-    platform::instance, shared::assets, shared::language, shared::themes,
+    platform::instance, shared::assets, shared::keyboard_scroll, shared::language, shared::themes,
 };
 
 actions!(gentle, [ZoomIn, ZoomOut, ActualSize]);
@@ -723,6 +723,8 @@ crate::app::shortcuts::define_shortcuts! {
     ("Agents", "Delete to line start", "ctrl-u", session::DeleteToLineStart, Some(session::CONTEXT)),
     ("Agents", "Delete to line end", if cfg!(target_os = "macos") { "ctrl-k" } else { "ctrl-shift-k" }, session::DeleteToLineEnd, Some(session::CONTEXT)),
     ("Agents", "Clear composer", "ctrl-c", session::ClearComposer, Some(session::CONTEXT)),
+    ("Navigation", "Scroll down half a page", "alt-shift-j", keyboard_scroll::ScrollConversationDown, Some("GentleSession || GentleScroll")),
+    ("Navigation", "Scroll up half a page", "alt-shift-k", keyboard_scroll::ScrollConversationUp, Some("GentleSession || GentleScroll")),
     // The composer's mic toggle, while the composer has the keyboard (the
     // handler keeps the keys for any other focus). Clear of the ctrl-space
     // leader: shift makes it another chord.

@@ -425,6 +425,11 @@ impl SettingsView {
         self.setup.read(cx).usable()
     }
 
+    /// The workspace hosts the focus path shared by compact and wide settings.
+    pub(crate) fn body_scroll(&self) -> &ScrollHandle {
+        &self.body_scroll
+    }
+
     /// How far the body is scrolled; used by tests to check its scrollbar
     /// moves it.
     #[cfg(test)]

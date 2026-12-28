@@ -254,6 +254,22 @@ impl Workspace {
     }
 }
 
+/// A pane can keep focus under a screen (notably the session's Agents
+/// panel). Stop half-pages in capture, before the pane can consume them.
+fn guard_modal_scroll(root: Div, modal: &FocusHandle) -> Div {
+    use crate::shared::keyboard_scroll::{ScrollConversationDown, ScrollConversationUp};
+
+    let modal = modal.clone();
+    let guard = move |window: &Window, cx: &mut App| {
+        if !modal.contains_focused(window, cx) {
+            cx.stop_propagation();
+        }
+    };
+    let down = guard.clone();
+    root.capture_action(move |_: &ScrollConversationDown, window, cx| down(window, cx))
+        .capture_action(move |_: &ScrollConversationUp, window, cx| guard(window, cx))
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::shared::diagnostics::render("Workspace");
@@ -498,8 +514,14 @@ impl Render for Workspace {
             // pane's own focusable elements take it in every other state, and
             // an unconditional grab here would steal focus from a pane when
             // the pointer hits blank chrome.
-            .when(self.tab().is_none() || self.overlay.is_some(), |root| {
-                root.track_focus(&self.focus)
+            // While a modal is up, track that same handle on its layer
+            // instead. Compact settings use it in place of the search input.
+            .when(
+                !workspace_modal && (self.tab().is_none() || self.overlay.is_some()),
+                |root| root.track_focus(&self.focus),
+            )
+            .when(workspace_modal, |root| {
+                guard_modal_scroll(root, &self.focus)
             })
             // A click in a web page (a device, the browser card) takes the
             // keyboard away from GPUI; any click that reaches GPUI takes it back.
@@ -1187,7 +1209,16 @@ impl Render for Workspace {
                 }
                 // Only modal content and its hit-testing area are inset.
                 // The full-width scrim is painted separately above the body.
-                div()
+                let layer = div().track_focus(&self.focus);
+                let layer = match overlay {
+                    Overlay::Settings(settings) => crate::shared::keyboard_scroll::surface(
+                        layer.key_context("GentleScroll"),
+                        settings.read(cx).body_scroll(),
+                        cx,
+                    ),
+                    _ => layer,
+                };
+                layer
                     .absolute()
                     .top(rems(TITLE_BAR_HEIGHT / 16.))
                     .left(rems(if left_rail {
@@ -1208,6 +1239,7 @@ impl Render for Workspace {
                 let view = SessionView::agents_overlay(&session, window, cx)?;
                 Some(
                     div()
+                        .track_focus(&self.focus)
                         .absolute()
                         .top(rems(TITLE_BAR_HEIGHT / 16.))
                         .left(rems(if left_rail {
@@ -1427,6 +1459,203 @@ pub(super) mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[gpui::test]
+    fn settings_body_scrolls_from_search_and_compact_workspace_focus(cx: &mut TestAppContext) {
+        let scratch = Scratch::new("settings-scroll");
+        let space = Space::new("A".into(), scratch.0.clone());
+        let (workspace, mut cx) = drawn_workspace(cx, space, 960., 1.);
+        cx.update(|_, cx| {
+            cx.set_global(crate::features::settings::InertSettingsProbes);
+            crate::app::bind_app_shortcuts(cx);
+        });
+        for width in [960., 680.] {
+            cx.simulate_resize(size(px(width), px(420.)));
+            let (view, focus) = cx.update(|window, cx| {
+                workspace.update(cx, |ws, cx| {
+                    ws.open_settings(window, cx);
+                    let Some((Overlay::Settings(view), _)) = &ws.overlay else {
+                        panic!("settings did not open");
+                    };
+                    let focus = if width > 820. {
+                        view.read(cx).search_focus(cx)
+                    } else {
+                        ws.focus.clone()
+                    };
+                    (view.clone(), focus)
+                })
+            });
+            draw(&mut cx);
+            let half = cx.debug_bounds("settings-body").unwrap().size.height * 0.5;
+            cx.simulate_keystrokes("alt-shift-j");
+            draw(&mut cx);
+            let y = view.read_with(&cx, |view, _| view.body_offset().y);
+            assert!(y < px(0.) && y >= -half, "width {width}: {y:?}");
+            cx.update(|window, _| assert!(focus.is_focused(window)));
+            cx.simulate_keystrokes("alt-shift-k");
+            draw(&mut cx);
+            assert_eq!(view.read_with(&cx, |view, _| view.body_offset().y), px(0.));
+            cx.update(|window, cx| workspace.update(cx, |ws, cx| ws.close_overlay(window, cx)));
+        }
+    }
+
+    #[gpui::test]
+    fn agents_column_scroll_keeps_toggle_and_returns_the_keyboard_on_close(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::features::session::InertTestBackend;
+        use gentle_core::keymap;
+        use serde_json::json;
+
+        if super::super::isolate_test_homes(
+            "features::workspace::render::tests::agents_column_scroll_keeps_toggle_and_returns_the_keyboard_on_close",
+        ) {
+            return;
+        }
+        let (workspace, mut cx) = super::super::view::tests::workspace_window(cx);
+        cx.simulate_resize(size(px(1100.), px(680.)));
+        let session = cx.update(|window, cx| {
+            cx.set_reduce_motion(true);
+            cx.set_global(InertTestBackend(Default::default()));
+            window.activate_window();
+            let keys = keymap::parse(
+                r#"{"bindings":[{"keys":"ctrl-alt-0","action":"session::ToggleAgents","context":"GentleSession"}]}"#,
+            );
+            assert!(crate::app::bind_keys_from(keys, cx).is_empty());
+            workspace.update(cx, |ws, cx| {
+                ws.open_agent_tab(ws.root(), window, cx);
+                ws.active_session().unwrap()
+            })
+        });
+        draw(&mut cx);
+        session.update_in(&mut cx, |view, window, cx| {
+            view.enable_test_composer(cx);
+            let tasks: Vec<_> = (0..60)
+                .map(|n| {
+                    json!({"summary": {"id": format!("s{n}"), "agent": "explore",
+                    "label": format!("Helper {n}"), "status": "completed"}})
+                })
+                .collect();
+            let activity =
+                json!({"schema": "gentle-agents.activity/v1", "summary": {}, "tasks": tasks});
+            view.receive_ui(
+                pi_rpc::UiRequest {
+                    id: "helpers".into(),
+                    timeout: None,
+                    method: pi_rpc::UiMethod::SetWidget {
+                        key: "gentle-agents".into(),
+                        lines: Some(vec![activity.to_string()]),
+                        placement: None,
+                    },
+                },
+                window,
+                cx,
+            );
+        });
+        cx.update(|window, cx| workspace.update(cx, |ws, cx| ws.focus_active(window, cx)));
+        draw(&mut cx);
+        let toggle = if cfg!(target_os = "macos") {
+            "cmd-shift-a"
+        } else {
+            "ctrl-shift-a"
+        };
+        for close in [toggle, "ctrl-alt-0", "agents-close", "agents-footer-close"] {
+            cx.simulate_keystrokes(toggle);
+            draw(&mut cx);
+            let at = cx
+                .debug_bounds("agents-left")
+                .expect("agents column")
+                .center();
+            cx.simulate_click(at, Modifiers::none());
+            draw(&mut cx);
+            let before = session.read_with(&cx, |view, _| view.agents_list_offset());
+            cx.simulate_keystrokes("alt-shift-j");
+            draw(&mut cx);
+            assert!(session.read_with(&cx, |view, _| view.agents_list_offset()) < before);
+            if close.starts_with("agents-") {
+                let button = cx.debug_bounds(close).expect("close button").center();
+                cx.simulate_click(button, Modifiers::none());
+            } else {
+                cx.simulate_keystrokes(close);
+            }
+            draw(&mut cx);
+            assert!(cx.debug_bounds("agents-overlay").is_none(), "{close}");
+            cx.update(|window, cx| {
+                assert!(
+                    session.read(cx).keyboard_target(cx).is_focused(window),
+                    "{close}"
+                );
+            });
+        }
+
+        // The same close event must not take focus from another screen.
+        cx.simulate_keystrokes(toggle);
+        draw(&mut cx);
+        let search = cx.update(|window, cx| {
+            cx.set_global(crate::features::settings::InertSettingsProbes);
+            workspace.update(cx, |ws, cx| {
+                ws.open_settings(window, cx);
+                let Some((Overlay::Settings(settings), _)) = &ws.overlay else {
+                    panic!("expected settings");
+                };
+                settings.read(cx).search_focus(cx)
+            })
+        });
+        draw(&mut cx);
+        session.update(&mut cx, |view, cx| view.close_agents_panel(cx));
+        draw(&mut cx);
+        cx.update(|window, _| assert!(search.is_focused(window)));
+    }
+
+    #[gpui::test]
+    fn modal_blocks_half_pages_even_when_background_keeps_focus(cx: &mut TestAppContext) {
+        use gpui_kit::{FocusHandle, ScrollHandle, StatefulInteractiveElement as _};
+
+        struct Host {
+            background: FocusHandle,
+            modal: FocusHandle,
+            scroll: ScrollHandle,
+        }
+
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let pane = div()
+                    .id("background")
+                    .track_focus(&self.background)
+                    .key_context("GentleScroll")
+                    .size(px(100.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(div().h(px(400.)));
+                let pane = crate::shared::keyboard_scroll::surface(pane, &self.scroll, cx);
+                let root = div().child(pane).child(div().track_focus(&self.modal));
+                super::guard_modal_scroll(root, &self.modal)
+            }
+        }
+
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::app::bind_app_shortcuts(cx);
+        });
+        let (host, cx) = cx.add_window_view(|window, cx| {
+            let background = cx.focus_handle();
+            window.focus(&background, cx);
+            Host {
+                background,
+                modal: cx.focus_handle(),
+                scroll: ScrollHandle::new(),
+            }
+        });
+        draw(cx);
+        let scroll = host.read_with(cx, |host, _| host.scroll.clone());
+        assert!(scroll.max_offset().y > px(100.));
+        scroll.set_offset(point(px(0.), px(-100.)));
+        for key in ["alt-shift-j", "alt-shift-k"] {
+            cx.simulate_keystrokes(key);
+            draw(cx);
+            assert_eq!(scroll.offset().y, px(-100.));
         }
     }
 

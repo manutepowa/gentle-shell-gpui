@@ -1306,9 +1306,45 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn click_hints_follow_keymap_reload(cx: &mut TestAppContext) {
+        let (workspace, mut cx) = agent_workspace(cx);
+        for (file, key, visible) in [
+            ("{}", "ctrl-f", true),
+            (
+                r#"{"bindings":[{"keys":"ctrl-f","action":null}]}"#,
+                "ctrl-f",
+                false,
+            ),
+            (
+                r#"{"bindings":[{"keys":"ctrl-alt-y","action":"gentle::ClickHints"}]}"#,
+                "ctrl-alt-y",
+                true,
+            ),
+        ] {
+            cx.update(|_, cx| {
+                let messages = crate::app::bind_keys_from(gentle_core::keymap::parse(file), cx);
+                assert!(messages.is_empty(), "{messages:?}");
+            });
+            cx.simulate_keystrokes(key);
+            draw(&mut cx);
+            cx.update(|_, cx| {
+                assert_eq!(
+                    workspace.read(cx).click_hints.overlay().is_some(),
+                    visible,
+                    "{file}"
+                );
+            });
+            if visible {
+                cx.simulate_keystrokes("escape");
+            }
+        }
+    }
+
+    #[gpui_kit::test]
     fn click_hints_escape_keeps_model_picker_focused(cx: &mut TestAppContext) {
         let (workspace, mut cx) = agent_workspace(cx);
         cx.update(|window, cx| {
+            crate::app::bind_keys_from(Default::default(), cx);
             let session = workspace.read(cx).active_session().unwrap();
             session.update(cx, |view, cx| view.set_model_picker(true, window, cx));
         });

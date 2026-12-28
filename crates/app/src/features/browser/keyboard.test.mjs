@@ -64,6 +64,8 @@ test("browser hints stay inside the page and consume their own keys", async t =>
   const source = file => readFileSync(new URL(file, import.meta.url), "utf8");
   const install = file => run(`(() => {\n${source("interactive.js")}${source(file)}})();`);
   await install("keyboard.js");
+  const bind = keys => run(`dispatchEvent(new CustomEvent('gentle:hint-keys', {detail:${JSON.stringify(keys)}}))`);
+  await bind(["ctrl-f"]);
   await run(`
     document.body.innerHTML = '<input id="field">' + '<button>go</button>'.repeat(9) +
       '<button disabled>x</button><button aria-disabled="true">x</button><button hidden>x</button>' +
@@ -91,9 +93,20 @@ test("browser hints stay inside the page and consume their own keys", async t =>
   assert.deepEqual(await run("labels()"), ["AA", "AS", "AD", "AF", "AG", "AH", "AJ", "AK", "AL", "SA"]);
   await press("s");
   assert.equal(await run("labels().length"), 1);
+  await start();
+  assert.equal(await run("labels().length"), 10);
+  await press("s");
+  assert.equal(await run("labels().length"), 1);
   await press("a");
   assert.deepEqual(await run("[events, labels(), field.value]"), [[8], [], ""]);
   await start();
+  await press("s");
+  await bind(["ctrl-alt-y"]);
+  await start();
+  assert.deepEqual(await run("labels()"), ["SA"]);
+  await press("y", 3);
+  assert.equal(await run("labels().length"), 10);
+  await bind(["ctrl-f"]);
   await press("a");
   await press("a");
   assert.ok(await run("document.activeElement === field && !field.value"));
@@ -150,5 +163,34 @@ test("browser hints stay inside the page and consume their own keys", async t =>
     await start();
     await press("a");
     assert.deepEqual(await run("[events, document.activeElement.value, labels()]"), [["choose"], "Choose", []]);
+  });
+
+  await t.test("platform shortcuts use GPUI's platform key names", async () => {
+    for (const platform of ["super", "win", "cmd"]) {
+      await bind([`${platform}-y`]);
+      await press("y", 4);
+      assert.deepEqual(await run("labels()"), ["A"], platform);
+      await press("Escape");
+    }
+  });
+
+  await t.test("a bare shortcut can still select its own hint letter", async () => {
+    await bind(["a"]);
+    await run("events.length = 0");
+    await press("a");
+    await press("a");
+    assert.deepEqual(await run("[events, labels()]"), [["choose"], []]);
+  });
+
+  await t.test("reloading the shortcut releases the default and supports unbinding", async () => {
+    await bind(["ctrl-alt-y"]);
+    await start();
+    assert.deepEqual(await run("labels()"), []);
+    await press("y", 3);
+    assert.deepEqual(await run("labels()"), ["A"]);
+    await press("Escape");
+    await bind([]);
+    await press("y", 3);
+    assert.deepEqual(await run("labels()"), []);
   });
 });

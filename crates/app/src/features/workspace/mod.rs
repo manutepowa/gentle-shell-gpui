@@ -104,6 +104,7 @@ actions!(
         NewTab,
         NewTerminalTab,
         ToggleFloatingTerminal,
+        ClickHints,
         NewCanvasTab,
         CloseTab,
         NextTab,

@@ -8,6 +8,7 @@ struct Host {
     focus: FocusHandle,
     clicks: usize,
     covered: bool,
+    extra_targets: usize,
     hints: Hints,
     _keys: Subscription,
 }
@@ -18,6 +19,12 @@ impl Render for Host {
             .size_full()
             .track_focus(&self.focus)
             .key_context(crate::features::terminal::KEY_CONTEXT)
+            .on_action(cx.listener(
+                |this, _: &crate::features::workspace::ClickHints, window, cx| {
+                    this.hints.start(window, cx);
+                    cx.notify();
+                },
+            ))
             .child(ActionButton::new("disabled").disabled(true).label("Off"))
             .child(
                 div()
@@ -52,6 +59,10 @@ impl Render for Host {
                             .occlude(),
                     )
             }))
+            .children(
+                (0..self.extra_targets)
+                    .map(|_| div().relative().size(px(30.)).child(ui::click_target())),
+            )
             .children(self.hints.overlay())
     }
 }
@@ -61,6 +72,7 @@ fn click_hints_in_terminal_context_skip_disabled_and_covered_and_keep_focus(
     cx: &mut TestAppContext,
 ) {
     cx.update(gpui_kit::init);
+    cx.update(|cx| crate::app::bind_keys_from(Default::default(), cx));
     let (host, cx) = cx.add_window_view(|window, cx: &mut Context<Host>| {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -69,6 +81,7 @@ fn click_hints_in_terminal_context_skip_disabled_and_covered_and_keep_focus(
             focus,
             clicks: 0,
             covered: false,
+            extra_targets: 0,
             hints: Hints::new(window),
             _keys: cx.intercept_keystrokes(move |event, window, cx| {
                 let _ = weak.update(cx, |this, cx| {
@@ -99,4 +112,28 @@ fn click_hints_in_terminal_context_skip_disabled_and_covered_and_keep_focus(
     cx.run_until_parked();
     cx.simulate_keystrokes("s");
     cx.update(|_, cx| assert_eq!(host.read(cx).clicks, 111));
+
+    // Ten targets: S narrows the choices to SA. Only restarting makes AA reachable.
+    cx.update(|_, cx| {
+        host.update(cx, |this, cx| {
+            this.covered = false;
+            this.extra_targets = 7;
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-f s ctrl-f a a");
+    cx.update(|_, cx| assert_eq!(host.read(cx).clicks, 112));
+    cx.update(|_, cx| {
+        let file = r#"{"bindings":[
+            {"keys":"ctrl-f","action":null},
+            {"keys":"ctrl-alt-y","action":"gentle::ClickHints"},
+            {"keys":"s","action":"gentle::ClickHints"}
+        ]}"#;
+        crate::app::bind_keys_from(gentle_core::keymap::parse(file), cx);
+    });
+    cx.simulate_keystrokes("ctrl-alt-y s ctrl-f a a");
+    cx.update(|_, cx| assert_eq!(host.read(cx).clicks, 112));
+    cx.simulate_keystrokes("ctrl-alt-y s ctrl-alt-y a a");
+    cx.update(|_, cx| assert_eq!(host.read(cx).clicks, 113));
 }

@@ -1262,6 +1262,10 @@ impl Render for Workspace {
             .relative()
             .size_full()
             .on_action(cx.listener(Self::on_toggle_floating_terminal))
+            .on_action(cx.listener(|this, _: &ClickHints, window, cx| {
+                this.click_hints.start(window, cx);
+                cx.notify();
+            }))
             .child(workspace)
             .children(self.render_floating_terminal(cx))
             .children(self.click_hints.overlay())

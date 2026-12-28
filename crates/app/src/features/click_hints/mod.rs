@@ -39,7 +39,7 @@ impl Hints {
         }
     }
 
-    fn start(&mut self, window: &Window, cx: &App) {
+    pub(crate) fn start(&mut self, window: &Window, cx: &App) {
         self.prefix.clear();
         let viewport = Bounds::new(Default::default(), window.viewport_size());
         let mut targets: Vec<_> = ui::click_targets(window, cx)
@@ -112,15 +112,13 @@ impl Hints {
         {
             return false;
         }
-        if key.modifiers == Modifiers::control() && key.key == "f" {
-            self.start(window, cx);
-            return true;
-        }
         if self.choices.is_empty() {
             return false;
         }
         if key.key == "escape" {
             self.choices.clear();
+        } else if key.modifiers.modified() && starts_hints(key, window, cx) {
+            self.start(window, cx);
         } else if key.key.len() == 1
             && !key.modifiers.control
             && !key.modifiers.alt
@@ -161,6 +159,19 @@ impl Hints {
         });
         Some(deferred(div().absolute().inset_0().children(labels)).with_priority(usize::MAX))
     }
+}
+
+fn starts_hints(key: &Keystroke, window: &Window, cx: &App) -> bool {
+    use crate::features::workspace::ClickHints;
+
+    let bindings = cx.key_bindings();
+    let map = bindings.borrow();
+    let (route, pending) =
+        map.bindings_for_input(std::slice::from_ref(key), &window.context_stack());
+    !pending
+        && route
+            .first()
+            .is_some_and(|binding| binding.action().as_any().is::<ClickHints>())
 }
 
 fn click(position: Point<Pixels>, window: &mut Window, cx: &mut App) {

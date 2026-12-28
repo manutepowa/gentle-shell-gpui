@@ -115,6 +115,18 @@ function choose(key) {
 	if (targetPoint(el)) el.click();
 }
 
+let shortcuts = new Set();
+addEventListener("gentle:hint-keys", ({ detail }) => {
+	// GPUI spells the DOM Meta modifier differently on each platform.
+	if (Array.isArray(detail)) shortcuts = new Set(detail.map(key => key.replace(/\b(super|win)-/, "cmd-")));
+});
+
+function shortcutKey(event) {
+	const key = event.key === " " ? "space" : event.key.toLowerCase().replace(/^arrow/, "");
+	return (event.ctrlKey ? "ctrl-" : "") + (event.altKey ? "alt-" : "") +
+		(event.metaKey ? "cmd-" : "") + (event.shiftKey ? "shift-" : "") + key;
+}
+
 // Capture before page listeners. Keep swallowing repeats and the matching
 // release even after activation moved focus to a text field.
 const held = new Set();
@@ -124,7 +136,8 @@ function consume(event) {
 }
 addEventListener("keydown", event => {
 	if (!event.isTrusted || event.isComposing) return;
-	const shortcut = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "f";
+	const modified = event.ctrlKey || event.altKey || event.metaKey || event.shiftKey;
+	const shortcut = (!overlay || (modified && event.key !== "Escape")) && shortcuts.has(shortcutKey(event));
 	if (!shortcut && !overlay && !(event.repeat && held.has(event.code))) return;
 	consume(event);
 	held.add(event.code);

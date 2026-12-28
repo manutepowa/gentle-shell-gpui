@@ -68,6 +68,12 @@ actions!(
         Abort,
         Stop,
         ToggleAgents,
+        OpenJobs,
+        PreviousAgentsTab,
+        NextAgentsTab,
+        PreviousAgentsRow,
+        NextAgentsRow,
+        ActivateAgentsRow,
         ToggleVoice,
         DeleteToLineStart,
         DeleteToLineEnd,
@@ -1421,9 +1427,13 @@ impl SessionView {
         (self.live.escape_down, self.live.escape_closed.is_some())
     }
 
-    fn toggle_agents(&mut self, _: &ToggleAgents, _: &mut Window, cx: &mut Context<Self>) {
+    fn open_jobs(&mut self, _: &OpenJobs, _: &mut Window, cx: &mut Context<Self>) {
+        self.open_agents_panel(AgentsTab::Jobs, cx);
+    }
+
+    fn toggle_agents(&mut self, _: &ToggleAgents, window: &mut Window, cx: &mut Context<Self>) {
         if self.agents_panel.open {
-            self.close_agents(cx);
+            self.dismiss_agents(window, cx);
         } else {
             self.open_agents(None, cx);
         }
@@ -1459,7 +1469,7 @@ impl SessionView {
             cx.notify();
             true
         } else if self.agents_panel.open {
-            self.close_agents(cx);
+            self.dismiss_agents(window, cx);
             true
         } else if !self.extension.dialogs.is_empty() {
             // A held Esc, or one right after an Esc that closed something

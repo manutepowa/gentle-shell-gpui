@@ -692,7 +692,12 @@ fn agents_keys_open_jobs_and_cycle_tabs_without_editing_the_draft(cx: &mut TestA
     cx.simulate_keystrokes("right");
     assert!(drawn(cx, "agents-detail"));
     view.read_with(cx, |v, _| assert!(v.agents_panel.tab == AgentsTab::Agents));
+    let list_focus = cx.update(|window, cx| window.focused(cx).unwrap());
+    click(cx, "agents-detail");
+    cx.update(|window, _| assert!(!list_focus.is_focused(window)));
     cx.simulate_keystrokes("right");
+    assert!(drawn(cx, "agents-left"));
+    cx.update(|window, _| assert!(list_focus.is_focused(window), "tab should focus its list"));
     view.read_with(cx, |v, _| {
         assert!(v.agents_panel.tab == AgentsTab::Activity)
     });

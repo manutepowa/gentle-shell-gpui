@@ -13,6 +13,7 @@ pub mod dictation;
 pub mod floating;
 pub mod gentle_state;
 pub mod http;
+pub mod keyboard_scroll;
 pub mod keymap;
 pub mod kisses;
 pub mod language;

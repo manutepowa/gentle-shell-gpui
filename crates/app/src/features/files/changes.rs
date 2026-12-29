@@ -1612,6 +1612,8 @@ impl ChangesView {
             .into_any_element();
         }
         div()
+            .track_focus(&self.focus)
+            .key_context("GentleScroll")
             .relative()
             .flex_1()
             .min_h_0()
@@ -1632,6 +1634,13 @@ impl ChangesView {
                 .track_scroll(&self.scroll),
             )
             .vertical_scrollbar(&self.scroll)
+            .map(|list| {
+                crate::shared::keyboard_scroll::surface(
+                    list,
+                    &self.scroll.0.borrow().base_handle,
+                    cx,
+                )
+            })
             .into_any_element()
     }
 
@@ -1867,8 +1876,10 @@ impl Render for ChangesView {
         } else {
             "GentleChanges"
         };
+        // A commit input is not part of the list. Only keep focus here
+        // while the list is replaced by a status or empty state.
         v_flex()
-            .track_focus(&self.focus)
+            .when(self.change_count() == 0, |d| d.track_focus(&self.focus))
             .key_context(ctx)
             .size_full()
             .min_h_0()
@@ -2034,6 +2045,42 @@ mod tests {
                 Line::Hint => "Staged hint".to_string(),
             })
             .collect()
+    }
+
+    #[gpui::test]
+    fn half_page_keeps_the_selected_change(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::keyboard_scroll_tests::init);
+        let root = std::env::temp_dir();
+        let (view, cx) =
+            cx.add_window_view(|window, cx| ChangesView::new(root.clone(), window, cx));
+        cx.run_until_parked();
+        let raw: String = (0..150).map(|ix| format!("? {ix}.txt\0")).collect();
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.apply(
+                    Some(Repo {
+                        toplevel: Folder::here(&root),
+                        tree: parse_status_v2(&raw),
+                        repository: None,
+                        stashes: 0,
+                    }),
+                    cx,
+                );
+                view.focus.focus(window, cx);
+            })
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        let (scroll, selected) = view.read_with(cx, |view, _| {
+            (view.scroll.clone(), view.selected.clone().unwrap())
+        });
+        super::super::keyboard_scroll_tests::half_page(&scroll, cx);
+        cx.update(|window, cx| {
+            let view = view.read(cx);
+            assert!(view.focus.is_focused(window));
+            assert_eq!(view.selected.as_ref(), Some(&selected));
+        });
     }
 
     #[gpui::test]

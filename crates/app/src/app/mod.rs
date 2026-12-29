@@ -27,7 +27,7 @@ use crate::features::workspace::{
 };
 use crate::{
     features::app_update, features::files, features::session, features::workspace,
-    platform::instance, shared::assets, shared::language, shared::themes,
+    platform::instance, shared::assets, shared::keyboard_scroll, shared::language, shared::themes,
 };
 
 actions!(gentle, [ZoomIn, ZoomOut, ActualSize]);
@@ -726,11 +726,24 @@ crate::app::shortcuts::define_shortcuts! {
     ("Agents", "Copy last answer", "ctrl-x", session::CopyLastAnswer, Some(session::CONTEXT)),
     ("Agents", "Edit prompt in external editor", "alt-shift-e", session::EditPrompt, Some(session::CONTEXT)),
     ("Agents", "Open last answer in external editor", "f4", session::OpenLastAnswer, Some(session::CONTEXT)),
+    ("Navigation", "Scroll down half a page", "alt-shift-j", keyboard_scroll::ScrollConversationDown, Some("GentleSession || GentleScroll")),
+    ("Navigation", "Scroll up half a page", "alt-shift-k", keyboard_scroll::ScrollConversationUp, Some("GentleSession || GentleScroll")),
     // The composer's mic toggle, while the composer has the keyboard (the
     // handler keeps the keys for any other focus). Clear of the ctrl-space
     // leader: shift makes it another chord.
     ("Agents", "Toggle voice dictation", "ctrl-shift-space", session::ToggleVoice, Some("GentleSession || GentleCommandCenter")),
     ("Agents", "Toggle Agents panel", command("cmd-shift-a", "ctrl-shift-a"), session::ToggleAgents, Some(session::CONTEXT)),
+    ("Agents", "Open Jobs", "alt-shift-.", session::OpenJobs, Some(session::CONTEXT)),
+    // Linux folds Shift into the symbol on the period key (US and Spanish layouts).
+    #[cfg(target_os = "linux")]
+    ("Agents", "", "alt->", session::OpenJobs, Some(session::CONTEXT)),
+    #[cfg(target_os = "linux")]
+    ("Agents", "", "alt-:", session::OpenJobs, Some(session::CONTEXT)),
+    ("Agents", "Previous Agents tab", "left", session::PreviousAgentsTab, Some("GentleSession && agents_panel")),
+    ("Agents", "Next Agents tab", "right", session::NextAgentsTab, Some("GentleSession && agents_panel")),
+    ("Agents", "Previous Agents row", "up", session::PreviousAgentsRow, Some("GentleSession && agents_panel")),
+    ("Agents", "Next Agents row", "down", session::NextAgentsRow, Some("GentleSession && agents_panel")),
+    ("Agents", "Open activity or toggle job output", "enter", session::ActivateAgentsRow, Some("GentleSession && agents_panel")),
     // ⌘N in an agent: a new session in a new agent tab, as ⌘T, never in
     // place of the conversation it shows.
     ("Agents", "New session (new tab)", command("cmd-n", "ctrl-n"), NewTab, Some(session::CONTEXT)),

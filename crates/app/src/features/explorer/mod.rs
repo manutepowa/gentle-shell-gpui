@@ -1164,6 +1164,7 @@ impl Render for ExplorerView {
 
         let panel = v_flex()
             .id("explorer")
+            .key_context("GentleScroll")
             .debug_selector(|| "explorer".into())
             .w(rems(680. / 16.))
             .h(rems(560. / 16.))
@@ -1291,6 +1292,8 @@ impl Render for ExplorerView {
                     )),
             );
 
+        let panel =
+            crate::shared::keyboard_scroll::surface(panel, &self.scroll.0.borrow().base_handle, cx);
         div()
             .id("explorer-backdrop")
             .absolute()

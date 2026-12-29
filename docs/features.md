@@ -55,6 +55,8 @@ The app does not reimplement Gentle Shell. Each tab starts `gentle-shell --mode 
 
 <img width="100%" src="images/command-center.jpg" alt="The Command center: the message box on top, the sessions of two machines as cards with their state, to-do and subagents, and at the side the two sessions that need you and the one that failed">
 
+Alt+Shift+J and Alt+Shift+K scroll down and up by half a page without moving keyboard focus. Select a session or subagent to scroll its context (the whole page in a single column). Clear the selection to scroll the map again.
+
 The app opens here, unless you open it with a folder or a message. ⌘⇧H (Ctrl+Shift+H elsewhere) brings you back from any tab, and pressed again it returns to the tab you were on. Opening it starts no agent.
 
 **One box.** With nobody chosen, what you write starts a new session; the button under the text says where, and changes it. **+ New session**, right under the box, goes back to a new session from anywhere: it asks in which workspace or connected machine, keeps what you had written and creates nothing until you send it. The last row of that menu, **Another folder or machine…**, opens the **Switch workspace** panel (⌃⌘K, Ctrl+Alt+K elsewhere) over the Command center, to open a folder or a session on a machine that isn't in the menu. The Command center stays whatever you pick there, or in the folder explorer it leads to, and what you had written stays as it was. A workspace or a machine only becomes where the new session goes, and opens nothing. So does a folder whose workspace already has an agent. In a folder without one, an agent starts in a tab behind and the box writes to it, as it does to a session you pick on a machine. A terminal or a file opens in a tab behind too, with a button that goes to it. Nothing is sent until you send it. If what you pick can't open, the Command center says why and nothing changes; Esc there brings you back with everything as it was. The same panel opened by its shortcut, the sidebar or a menu goes to what you pick. Choose a session in the map and the box writes to that one. Choose a subagent and your message goes to its session, naming that subagent: a subagent only listens to its session. If an agent refuses a message, it comes back to the box with the reason.
@@ -546,6 +548,8 @@ Never for short answers, small edits or when you want text only; an open surface
 ## Agents and control
 
 ### Agents (⌘⇧A) — Every helper, live
+
+Open the Agents window with Ctrl+Shift+A (⌘⇧A on macOS), or go straight to **Jobs** with Alt+Shift+Period (⌥⇧. on macOS). On Linux, GPUI also lists the resulting symbols: Alt+> (US) and Alt+: (Spain). Use ←/→ to cycle through **Agents**, **Activity** and **Jobs**. In either list, ↑/↓ select a row. Enter opens the selected helper’s activity or toggles the selected job’s output when available. Esc closes the window. Change these shortcuts in **Configuration → Keyboard → Shortcuts**.
 
 Gentle Agents helpers: status, last step and the thread (Activity tab). With Gentle Shell 4.8+ the list comes from its Desktop channel (`list_subagents` and live `agents_update`), with each helper's model, tokens and cost (an in-flight helper's cost reads "unavailable" until known), and **Stop** cancels it host-side (`cancel_subagent`); the thread, prompt and live progress still come from Shell's `gentle-agents` activity widget, joined by task id. In the Command center, a session's context lists its subagents; choose one to see what it does, and **Open Agents** there opens this window on it.
 

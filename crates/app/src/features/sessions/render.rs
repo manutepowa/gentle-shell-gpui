@@ -349,7 +349,8 @@ impl SessionsView {
         let list = v_flex()
             .id("sessions-body")
             .role(Role::ListBox)
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .px_2()
@@ -531,9 +532,15 @@ impl Render for SessionsView {
                 .child(label)
         };
         let (backdrop, panel) = ui::workspace_screen(Some(760.));
+        let panel = crate::shared::keyboard_scroll::surface(
+            panel.key_context("GentleScroll"),
+            &self.scroll,
+            cx,
+        );
         backdrop.occlude().child(ui::pop_in(
             "sessions-screen",
             panel
+                .h_full()
                 .w_full()
                 .max_w(rems(760. / 16.))
                 .child(
@@ -594,7 +601,7 @@ impl Render for SessionsView {
                         }),
                 )
                 .child(
-                    div()
+                    v_flex()
                         .relative()
                         .flex_1()
                         .min_h_0()

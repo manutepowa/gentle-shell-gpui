@@ -350,6 +350,7 @@ impl ProfileSwitch {
         div()
             .relative()
             .child(list)
+            .child(ui::focus_target(self.search.focus_handle(cx)))
             .vertical_scrollbar(&self.scroll)
             .into_any_element()
     }

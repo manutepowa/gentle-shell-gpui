@@ -452,6 +452,7 @@ impl Render for PaletteView {
                     .flex()
                     .flex_col()
                     .child(list)
+                    .child(ui::focus_target(self.query.focus_handle(cx)))
                     .vertical_scrollbar(&self.scroll),
             )
             .child(

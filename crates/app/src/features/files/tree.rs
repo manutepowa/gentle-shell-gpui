@@ -2052,6 +2052,9 @@ impl FileTreeView {
             )
             .child(body)
             .child(crate::shared::ui::click_target())
+            .when(self.editing.is_none(), |d| {
+                d.child(ui::focus_target(self.focus.clone()))
+            })
             .vertical_scrollbar(&self.scroll)
             .context_menu(move |menu, window, cx| match tree.upgrade() {
                 Some(tree) => tree.read(cx).context_menu(menu, cx, window.rem_size()),

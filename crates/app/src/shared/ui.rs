@@ -33,7 +33,13 @@ pub(crate) type ClickTarget = std::rc::Weak<ClickHit>;
 
 pub(crate) struct ClickHit {
     pub hitbox: std::cell::RefCell<gpui_kit::Hitbox>,
-    pub focus: Option<gpui_kit::FocusHandle>,
+    pub action: HintAction,
+}
+
+#[derive(PartialEq)]
+pub(crate) enum HintAction {
+    Click(Option<gpui_kit::FocusHandle>),
+    Focus(gpui_kit::FocusHandle),
 }
 
 #[derive(Default)]
@@ -58,18 +64,24 @@ pub(crate) fn click_targets(window: &Window, cx: &App) -> Vec<ClickTarget> {
 /// block the parent's mouse listeners or claim keyboard focus.
 #[track_caller]
 pub(crate) fn click_target() -> impl IntoElement {
-    click_marker(None)
+    click_marker(HintAction::Click(None))
 }
 
 /// Give hint activation the panel's existing keyboard destination when its
 /// mouse action doesn't move focus. Ordinary pointer clicks are unchanged.
 #[track_caller]
 pub(crate) fn click_target_for(focus: gpui_kit::FocusHandle) -> impl IntoElement {
-    click_marker(Some(focus))
+    click_marker(HintAction::Click(Some(focus)))
+}
+
+/// Add last on a fixed viewport, not inside the content that scrolls.
+#[track_caller]
+pub(crate) fn focus_target(focus: gpui_kit::FocusHandle) -> impl IntoElement {
+    click_marker(HintAction::Focus(focus))
 }
 
 #[track_caller]
-fn click_marker(focus: Option<gpui_kit::FocusHandle>) -> impl IntoElement {
+fn click_marker(action: HintAction) -> impl IntoElement {
     use gpui_kit::{HitboxBehavior, canvas};
     use std::{cell::RefCell, rc::Rc};
 
@@ -77,6 +89,15 @@ fn click_marker(focus: Option<gpui_kit::FocusHandle>) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
+            if let HintAction::Focus(focus) = &action
+                && focus.is_focused(window)
+            {
+                window.paint_quad(gpui_kit::outline(
+                    bounds,
+                    petal().opacity(0.45),
+                    gpui_kit::BorderStyle::Solid,
+                ));
+            }
             // Unkeyed siblings can share a call site. Include their painted origin
             // so one row cannot replace another's hitbox or follow a scroll.
             let origin = (u64::from(f32::from(bounds.origin.x).to_bits()) << 32)
@@ -85,13 +106,13 @@ fn click_marker(focus: Option<gpui_kit::FocusHandle>) -> impl IntoElement {
                 window.with_global_id(("click-target", origin).into(), |id, window| {
                     window.with_element_state(id, |previous: Option<Rc<ClickHit>>, window| {
                         // A replacement owner at the same origin invalidates old hints.
-                        let target = if let Some(target) = previous.filter(|t| t.focus == focus) {
+                        let target = if let Some(target) = previous.filter(|t| t.action == action) {
                             target.hitbox.replace(hitbox);
                             target
                         } else {
                             let target = Rc::new(ClickHit {
                                 hitbox: RefCell::new(hitbox),
-                                focus,
+                                action,
                             });
                             let mut targets = cx.default_global::<ClickTargets>().0.borrow_mut();
                             if targets.len() == targets.capacity() {

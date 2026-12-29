@@ -1570,15 +1570,23 @@ impl SessionView {
             .p_3()
             .gap_3()
             .child(tabs)
-            .child(list.vertical_scrollbar(scroll));
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(list.vertical_scrollbar(scroll))
+                    .child(ui::focus_target(
+                        self.agents_panel.left_focus.get().unwrap().clone(),
+                    )),
+            );
 
         let right = v_flex()
             .id("agents-detail")
             .debug_selector(|| "agents-detail".into())
-            .w(relative(0.36))
-            .min_w(rems(240. / 16.))
-            .max_w(rems(420. / 16.))
-            .flex_shrink_0()
+            .w_full()
             .h_full()
             .p_5()
             .gap_3()
@@ -1595,6 +1603,17 @@ impl SessionView {
             cx,
         )
         .vertical_scrollbar(&self.agents_panel.detail_scroll);
+        let right = div()
+            .relative()
+            .w(relative(0.36))
+            .min_w(rems(240. / 16.))
+            .max_w(rems(420. / 16.))
+            .flex_shrink_0()
+            .h_full()
+            .child(right)
+            .child(ui::focus_target(
+                self.agents_panel.detail_focus.get().unwrap().clone(),
+            ));
 
         let stop_text = language::text(cx, "session.agents.stop");
         let stop_tip = language::text(cx, "session.agents.stop.tooltip");

@@ -1636,6 +1636,7 @@ impl ChangesView {
                 .py_1()
                 .track_scroll(&self.scroll),
             )
+            .child(ui::focus_target(self.focus.clone()))
             .vertical_scrollbar(&self.scroll)
             .into_any_element()
     }

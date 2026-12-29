@@ -1248,6 +1248,7 @@ impl Render for ExplorerView {
                     .flex()
                     .flex_col()
                     .child(list)
+                    .child(ui::focus_target(self.filter.focus_handle(cx)))
                     .vertical_scrollbar(&self.scroll),
             )
             .child(

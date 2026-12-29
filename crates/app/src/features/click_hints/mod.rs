@@ -1,4 +1,4 @@
-//! Keyboard-only clicks. Only a completed, live hint can move focus.
+//! Keyboard-only clicks and panel focus. Only a completed, live hint can move focus.
 use crate::shared::{themes, ui};
 use gpui_kit::{
     App, Bounds, IntoElement, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
@@ -11,6 +11,7 @@ mod tests;
 
 struct Hint {
     target: ui::ClickTarget,
+    focus_only: bool,
     position: Point<Pixels>,
     bounds: Bounds<Pixels>,
     badge: Bounds<Pixels>,
@@ -63,6 +64,29 @@ impl Hint {
         let c = self.position;
         let x = c.x - w * 0.5;
         let y = c.y - h * 0.5;
+        // Panels are placed last. Prefer an inset badge even over a full
+        // list of clickable rows, but never over another badge or a scrim.
+        if self.focus_only && b.size.width >= w && b.size.height >= h {
+            let dx = (b.size.width - w) * 0.5;
+            let dy = (b.size.height - h) * 0.5;
+            for x in [c.x, b.center().x, b.left() + w, b.right() - w] {
+                for y in [c.y, b.center().y, b.top() + h, b.bottom() - h] {
+                    let center = point(
+                        x.clamp(b.center().x - dx, b.center().x + dx),
+                        y.clamp(b.center().y - dy, b.center().y + dy),
+                    );
+                    let badge = Bounds::new(center - point(w * 0.5, h * 0.5), size(w, h));
+                    if !placed.iter().any(|other| badge.intersects(other))
+                        && self
+                            .target
+                            .upgrade()
+                            .is_some_and(|t| t.hitbox.borrow().is_hovered_at(center, window))
+                    {
+                        return badge;
+                    }
+                }
+            }
+        }
         // Centered, near-square tools have padding around the glyph. Keep
         // text controls and partially covered targets at their full bounds.
         let anchor = if c == b.center() && (b.size.width - b.size.height).abs() <= px(2.) {
@@ -231,21 +255,22 @@ impl Hints {
             .into_iter()
             .filter_map(|target| {
                 let hitbox = target.upgrade()?;
+                let focus_only = matches!(hitbox.action, ui::HintAction::Focus(_));
                 let hitbox = hitbox.hitbox.borrow();
                 let bounds = hitbox
                     .bounds
                     .intersect(&hitbox.content_mask.bounds)
                     .intersect(&viewport);
                 (bounds.size.width > px(0.) && bounds.size.height > px(0.))
-                    .then_some((target, bounds))
+                    .then_some((target, bounds, focus_only))
             })
             .collect();
         // Prefer a small child to a surrounding row at the same point. A
         // partially covered row can still be clicked beside its children.
-        targets.sort_by_key(|(_, b)| (b.size.width, b.size.height));
+        targets.sort_by_key(|(_, b, _)| (b.size.width, b.size.height));
         let mut occupied = Vec::new();
         self.choices.clear();
-        for (target, bounds) in targets {
+        for (target, bounds, focus_only) in targets {
             let center = bounds.center();
             // A wide row may only have a narrow strip visible beside an overlay.
             let left = (bounds.left() + px(1.)).min(center.x);
@@ -268,16 +293,19 @@ impl Hints {
                 point(right, bottom),
             ];
             let Some(position) = positions.into_iter().find(|p| {
-                !occupied.iter().any(|b: &Bounds<Pixels>| b.contains(p))
+                (focus_only || !occupied.iter().any(|b: &Bounds<Pixels>| b.contains(p)))
                     && target
                         .upgrade()
                         .is_some_and(|t| t.hitbox.borrow().is_hovered_at(*p, window))
             }) else {
                 continue;
             };
-            occupied.push(bounds);
+            if !focus_only {
+                occupied.push(bounds);
+            }
             self.choices.push(Hint {
                 target,
+                focus_only,
                 position,
                 bounds,
                 badge: Bounds::default(),
@@ -295,6 +323,7 @@ impl Hints {
         let rem = window.rem_size();
         self.choices.sort_by_key(|h| {
             (
+                h.focus_only,
                 h.bounds.top() >= rem,
                 !h.right_edge_icon(window),
                 h.bounds.size.width,
@@ -351,16 +380,25 @@ impl Hints {
                 // The workspace is still borrowed by its interceptor. Dispatch
                 // after it returns, checking the same live hitbox again.
                 window.defer(cx, move |window, cx| {
-                    if hint.live(window) {
-                        let before = window.focused(cx);
-                        click(hint.position, window, cx);
-                        // A click that opened a menu or an editor owns focus.
-                        if window.focused(cx) == before
-                            && let Some(target) = hint.target.upgrade()
-                            && let Some(focus) = &target.focus
+                    if !hint.live(window) {
+                        return;
+                    }
+                    if hint.focus_only {
+                        if let Some(target) = hint.target.upgrade()
+                            && let ui::HintAction::Focus(focus) = &target.action
                         {
                             focus.focus(window, cx);
                         }
+                        return;
+                    }
+                    let before = window.focused(cx);
+                    click(hint.position, window, cx);
+                    // A click that opened a menu or an editor owns focus.
+                    if window.focused(cx) == before
+                        && let Some(target) = hint.target.upgrade()
+                        && let ui::HintAction::Click(Some(focus)) = &target.action
+                    {
+                        focus.focus(window, cx);
                     }
                 });
             }
@@ -380,14 +418,22 @@ impl Hints {
                 let selector = format!("hint-{}", hint.label);
                 badge.debug_selector(move || selector)
             };
+            let badge = if hint.focus_only {
+                badge
+                    .bg(ui::raised())
+                    .border_color(ui::accent())
+                    .text_color(ui::fg())
+            } else {
+                badge
+                    .bg(ui::accent())
+                    .text_color(themes::palette(|p| p.on_accent))
+            };
             badge
                 .absolute()
                 .left(hint.badge.left())
                 .top(hint.badge.top())
                 .w(hint.badge.size.width)
                 .h(hint.badge.size.height)
-                .bg(ui::accent())
-                .text_color(themes::palette(|p| p.on_accent))
         });
         Some(deferred(div().absolute().inset_0().children(labels)).with_priority(usize::MAX))
     }

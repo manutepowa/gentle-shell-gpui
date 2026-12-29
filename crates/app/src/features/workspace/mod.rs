@@ -104,6 +104,7 @@ actions!(
         NewTab,
         NewTerminalTab,
         ToggleFloatingTerminal,
+        ClickHints,
         NewCanvasTab,
         CloseTab,
         NextTab,
@@ -744,6 +745,7 @@ pub struct Workspace {
     pane_mode_focus: FocusHandle,
     /// The leader guide, pending until a choice, from whatever focus opened it.
     leader: Option<(Option<FocusHandle>, LeaderSelection)>,
+    click_hints: crate::features::click_hints::Hints,
     /// The machine selected in the sidebar's Machines (its key): ⌘O browses
     /// its folders instead of this computer's.
     selected_machine: Option<String>,
@@ -1007,6 +1009,7 @@ impl Workspace {
             pane_mode: false,
             pane_mode_focus: cx.focus_handle(),
             leader: None,
+            click_hints: crate::features::click_hints::Hints::new(window),
             selected_machine: None,
             tab_remote_roots: HashMap::new(),
             remote_closed: Default::default(),

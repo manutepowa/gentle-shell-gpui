@@ -49,6 +49,18 @@ The app does not reimplement Gentle Shell. Each tab starts `gentle-shell --mode 
 
 ## Your workspace
 
+### Click hints (Ctrl+F)
+
+Press **Ctrl+F**, even with a terminal focused, and type the letters on a
+label (A S D F G H J K L). Each letter narrows the choices. The last letter
+activates the label. **Esc** cancels without moving focus.
+
+- **Focus** (outlined label): send the next keys to a panel without clicking
+  a row or moving the selection. A subtle border marks the focused panel.
+- **Click** (filled label): click the control. If it opens a menu or editor,
+  that menu or editor keeps focus.
+
+
 <a id="command-center"></a>
 
 ### Command center (⌘⇧H) — Every agent in one place
@@ -546,6 +558,8 @@ Never for short answers, small edits or when you want text only; an open surface
 ## Agents and control
 
 ### Agents (⌘⇧A) — Every helper, live
+
+Open the Agents window with Ctrl+Shift+A (⌘⇧A on macOS), or go straight to **Jobs** with Alt+Shift+Period (⌥⇧. on macOS). On Linux, GPUI also lists the resulting symbols: Alt+> (US) and Alt+: (Spain). Use ←/→ to cycle through **Agents**, **Activity** and **Jobs**. In either list, ↑/↓ select a row. Enter opens the selected helper’s activity or toggles the selected job’s output when available. Esc closes the window. Change these shortcuts in **Configuration → Keyboard → Shortcuts**.
 
 Gentle Agents helpers: status, last step and the thread (Activity tab). With Gentle Shell 4.8+ the list comes from its Desktop channel (`list_subagents` and live `agents_update`), with each helper's model, tokens and cost (an in-flight helper's cost reads "unavailable" until known), and **Stop** cancels it host-side (`cancel_subagent`); the thread, prompt and live progress still come from Shell's `gentle-agents` activity widget, joined by task id. In the Command center, a session's context lists its subagents; choose one to see what it does, and **Open Agents** there opens this window on it.
 

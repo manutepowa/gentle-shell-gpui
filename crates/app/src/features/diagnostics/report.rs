@@ -198,11 +198,16 @@ pub fn review(report: &CrashReport, window: &mut Window, cx: &mut App) {
                 v_flex()
                     .mt_2()
                     .gap_2()
-                    .child(field().child(Input::new(&title_input).appearance(false)))
+                    .child(
+                        field()
+                            .child(crate::shared::ui::click_target())
+                            .child(Input::new(&title_input).appearance(false)),
+                    )
                     .child(
                         field()
                             .font_family(ui::mono())
                             .text_size(ui::code_rems(12.))
+                            .child(crate::shared::ui::click_target())
                             .child(Textarea::new(&body_input).appearance(false).h(px(300.))),
                     )
                     .child(

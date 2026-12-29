@@ -261,7 +261,14 @@ impl ProfilesView {
                             .on_click(cx.listener(|this, on: &bool, _, cx| {
                                 this.draft_controlled = *on;
                                 cx.notify();
-                            })),
+                            }))
+                            .map(|switch| {
+                                div()
+                                    .when(!self.busy, |d| {
+                                        d.child(crate::shared::ui::click_target())
+                                    })
+                                    .child(switch)
+                            }),
                     ),
             )
     }
@@ -310,6 +317,7 @@ impl ProfilesView {
                             ui::field()
                                 .flex_1()
                                 .min_w_0()
+                                .child(crate::shared::ui::click_target())
                                 .child(Input::new(&self.custom_input).appearance(false).small()),
                         )
                         .child(ui::tab_stop(

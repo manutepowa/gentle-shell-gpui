@@ -119,6 +119,7 @@ impl SettingsView {
                 .bg(ui::well())
                 .border_1()
                 .border_color(ui::input())
+                .child(crate::shared::ui::click_target())
                 .child(
                     Textarea::new(&self.bug_report.description)
                         .appearance(false)

@@ -130,6 +130,7 @@ impl Workspace {
                             .aria_label(text)
                             .cursor_pointer()
                             .hover(|s| s.text_color(ui::muted()))
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 remote::refresh_bots(&target_owned, cx)
                             }))
@@ -272,6 +273,7 @@ impl Workspace {
                                     move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
                                 })
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(crate::shared::ui::click_target())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.open_new_bot(owner.clone(), window, cx)
@@ -358,6 +360,7 @@ impl Workspace {
                     .when(!self.popups_open(), |d| {
                         d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_bot(&open, cx)))
                     .on_mouse_down(
                         MouseButton::Right,
@@ -419,6 +422,7 @@ impl Workspace {
                                 Tooltip::new(settings_tip.clone()).build(window, cx)
                             })
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.open_bot_sheet(&gear, window, cx)
@@ -503,6 +507,7 @@ impl Workspace {
                             .cursor_pointer()
                             .debug_selector(|| "bot-assignments-failed".into())
                             .hover(|s| s.text_color(ui::muted()))
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 remote::refresh_assignments(&retry.0, &retry.1, cx)
                             }))
@@ -525,6 +530,7 @@ impl Workspace {
             rows.push(
                 Self::bots_action_row(selector, &focus)
                     .aria_label(label.clone())
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.bots.show_all.insert(more.clone());
                         cx.notify();
@@ -602,6 +608,7 @@ impl Workspace {
             .when(!self.popups_open(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.activate_assignment(&click, &id, window, cx)
             }))
@@ -685,6 +692,7 @@ impl Workspace {
                         .border_color(ui::input())
                         .text_size(rems(ui::SIDEBAR_TEXT_SIZE / 16.))
                         .debug_selector(|| "bot-composer".into())
+                        .child(crate::shared::ui::click_target())
                         .child(Textarea::new(&composer.editor).appearance(false)),
                 )
                 .children(status.map(|(tag, text, warn)| {
@@ -706,7 +714,7 @@ impl Workspace {
         Self::bots_action_row(format!("bot-new-assignment-{target}-{bot}"), &focus)
             .aria_label(label.clone())
             .when(can, |d| {
-                d.on_click(
+                d.child(crate::shared::ui::click_target()).on_click(
                     cx.listener(move |this, _, window, cx| this.open_composer(&open, window, cx)),
                 )
             })

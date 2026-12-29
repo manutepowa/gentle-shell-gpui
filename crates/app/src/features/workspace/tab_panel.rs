@@ -212,6 +212,7 @@ impl Workspace {
             .text_color(ui::muted())
             .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .child(crate::shared::ui::click_target())
             .on_click(on_click)
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(Icon::new(icon).small())
@@ -1484,6 +1485,7 @@ pub(super) mod tests {
                         pane_mode: false,
                         pane_mode_focus: cx.focus_handle(),
                         leader: None,
+                        click_hints: Default::default(),
                         selected_machine: None,
                         tab_remote_roots: HashMap::new(),
                         remote_closed: Default::default(),

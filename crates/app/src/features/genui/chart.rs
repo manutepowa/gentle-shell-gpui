@@ -673,6 +673,7 @@ impl PanelView {
                             cx.notify();
                         }
                     }))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(|this, _, window, cx| this.chart_click(window, cx)))
                     .child(painter)
                     .children(labels)

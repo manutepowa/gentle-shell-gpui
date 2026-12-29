@@ -291,6 +291,7 @@ impl Render for ProvidersView {
                                     .child(
                                         Icon::new(IconName::Search).small().text_color(ui::faint()),
                                     )
+                                    .child(crate::shared::ui::click_target())
                                     .child(Input::new(&self.filter).appearance(false).small()),
                             ),
                         )

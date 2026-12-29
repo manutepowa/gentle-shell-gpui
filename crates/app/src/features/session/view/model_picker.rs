@@ -195,6 +195,7 @@ impl SessionView {
                     .truncate()
                     .child(label),
             )
+            .child(crate::shared::ui::click_target())
             .dropdown_caret(true);
 
         // Sorted and searched only while the list shows: the closed picker
@@ -342,6 +343,7 @@ impl SessionView {
                                         .text_color(ui::accent_icon()),
                                 )
                             })
+                            .child(crate::shared::ui::click_target())
                             .on_click(move |_, window, cx| {
                                 let _ = weak.update(cx, |this, cx| {
                                     this.pick_model(pick.clone(), window, cx)
@@ -375,7 +377,12 @@ impl SessionView {
                                 .rounded(rems(ui::ISLAND_ROW / 16.))
                                 .bg(ui::well())
                                 .child(Icon::new(IconName::Search).xsmall().text_color(ui::faint()))
-                                .child(div().flex_1().child(Input::new(&search).appearance(false))),
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .child(crate::shared::ui::click_target())
+                                        .child(Input::new(&search).appearance(false)),
+                                ),
                         ),
                     )
                     .child(div().relative().child(list).vertical_scrollbar(&scroll))
@@ -387,6 +394,7 @@ impl SessionView {
                                 .w_full()
                                 .icon(Icon::new(IconName::LogIn))
                                 .label(sign_in_label)
+                                .child(crate::shared::ui::click_target())
                                 .on_click(move |_, window, cx| {
                                     let _ = sign_in.update(cx, |this, cx| {
                                         this.set_model_picker(false, window, cx);

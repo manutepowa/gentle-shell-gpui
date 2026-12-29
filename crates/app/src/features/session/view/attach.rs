@@ -185,6 +185,7 @@ fn remove_button(
         .tooltip(|window, cx| {
             Tooltip::new(language::text(cx, "session.composer.remove")).build(window, cx)
         })
+        .child(crate::shared::ui::click_target())
         .on_click(on_click)
         .child(Icon::new(IconName::X).xsmall().text_color(ui::fg()))
 }

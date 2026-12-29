@@ -382,6 +382,7 @@ impl PanelView {
                                 .truncate()
                                 .cursor_pointer()
                                 .child(label)
+                                .child(crate::shared::ui::click_target())
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -492,6 +493,7 @@ impl PanelView {
             .w(px(rect.w * scale))
             .h(px(rect.h * scale))
             .cursor(CursorStyle::OpenHand)
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {

@@ -1447,6 +1447,7 @@ fn tray_panel(
                     .cursor_pointer()
                     .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
                     .child(language::text(cx, "workspace.browser.hide_all"))
+                    .child(crate::shared::ui::click_target())
                     .on_click(move |_, window, cx| {
                         let _ = workspace.update(cx, |this, cx| this.hide_all_stages(window, cx));
                     })
@@ -1529,6 +1530,7 @@ fn tray_panel(
                     .min_w_0()
                     .gap_0p5()
                     .cursor_pointer()
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |state: &mut PopoverState, _, window, cx| {
                         open(Some(id), state, window, cx);
                     }))
@@ -1639,6 +1641,7 @@ impl RenderOnce for TrayTrigger {
             .aria_expanded(self.open)
             // The popover opens on mouse down; listening for the click lets
             // a screen reader press it.
+            .child(crate::shared::ui::click_target())
             .on_click(|_, _, _| {})
             .debug_selector(|| "pages-tray".into())
             .relative()
@@ -1787,6 +1790,7 @@ mod tests {
                     pane_mode: false,
                     pane_mode_focus: cx.focus_handle(),
                     leader: None,
+                    click_hints: Default::default(),
                     selected_machine: None,
                     tab_remote_roots: HashMap::new(),
                     remote_closed: Default::default(),

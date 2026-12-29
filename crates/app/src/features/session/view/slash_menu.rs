@@ -275,6 +275,9 @@ impl SessionView {
                                                         ),
                                                     ))
                                                 })
+                                                .when(!pending, |d| {
+                                                    d.child(crate::shared::ui::click_target())
+                                                })
                                                 .on_click(cx.listener(
                                                     move |this, _, window, cx| {
                                                         this.pick_command(&name, window, cx)

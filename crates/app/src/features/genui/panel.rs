@@ -1069,6 +1069,7 @@ impl PanelView {
                     .flex_1()
                     .min_w_0()
                     .h(rems(26. / 16.))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(note).appearance(false).xsmall())
                     .into_any_element(),
                 None => div()
@@ -1082,6 +1083,7 @@ impl PanelView {
                     .role(Role::Button)
                     .aria_label(note_placeholder.clone())
                     .child(note_placeholder)
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.note_input(window, cx);
                         if let Some(note) = &this.note {

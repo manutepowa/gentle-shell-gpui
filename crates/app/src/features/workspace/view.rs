@@ -230,6 +230,7 @@ impl Workspace {
             // stopping the mouse-down keeps TitleBar from starting a move.
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 this.open_workspace_selector(event.position(), window, cx)
             }))
@@ -409,6 +410,7 @@ impl Workspace {
                                 }),
                             )
                             // A double-click on an agent tab renames its session.
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                 let visible = this.drawn_tab_ids(cx);
                                 this.on_tab_click(i, event, Some(visible), window, cx);
@@ -496,6 +498,7 @@ impl Workspace {
                                             cx.stop_propagation()
                                         })
                                         .on_action(cx.listener(Self::cancel_tab_rename))
+                                        .child(crate::shared::ui::click_target())
                                         .child(Input::new(&rename.input).appearance(false).xsmall())
                                         .into_any_element(),
                                     None => {
@@ -558,6 +561,7 @@ impl Workspace {
                                     .invisible()
                                     .group_hover("tab", |s| s.visible())
                                     .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
+                                    .child(crate::shared::ui::click_target())
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
                                         this.close_tab(i, window, cx);
@@ -1518,6 +1522,7 @@ pub(super) mod tests {
                     pane_mode: false,
                     pane_mode_focus: cx.focus_handle(),
                     leader: None,
+                    click_hints: Default::default(),
                     selected_machine: None,
                     tab_remote_roots: HashMap::new(),
                     remote_closed: Default::default(),
@@ -4364,6 +4369,7 @@ exec /bin/cat >/dev/null
                         pane_mode: false,
                         pane_mode_focus: cx.focus_handle(),
                         leader: None,
+                        click_hints: Default::default(),
                         selected_machine: None,
                         tab_remote_roots: HashMap::new(),
                         remote_closed: Default::default(),

@@ -149,6 +149,7 @@ impl SettingsView {
                                             .text_color(ui::muted())
                                             .child(note.date.clone()),
                                     )
+                                    .child(crate::shared::ui::click_target())
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.changelog.expanded =
                                             if expanded { None } else { Some(index) };

@@ -137,6 +137,7 @@ impl Workspace {
                 .when(!self.popups_open(), |d| {
                     d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 })
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_sidebar_space(index, cx);
                 }))
@@ -287,6 +288,7 @@ impl Workspace {
                                     done_unseen,
                                     cx.reduce_motion(),
                                 ))
+                                .child(crate::shared::ui::click_target())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     if let Some(pane) = pane {
                                         this.reveal_pane(pane, window, cx);
@@ -389,6 +391,7 @@ impl Workspace {
                             .build(window, cx)
                         })
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {

@@ -129,7 +129,7 @@ impl Workspace {
                 .title(title.clone())
                 .description(description.clone())
                 .child(
-                    div().pt_2().child(
+                    div().pt_2().child(crate::shared::ui::click_target()).child(
                         Checkbox::new("close-workspace-remember")
                             .small()
                             .checked(remember.get())

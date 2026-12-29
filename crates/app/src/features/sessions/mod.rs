@@ -182,7 +182,7 @@ pub struct OpenTab {
 }
 
 /// Which row an action is about, from either source.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum RowKey {
     File(PathBuf),
     Shell(String),

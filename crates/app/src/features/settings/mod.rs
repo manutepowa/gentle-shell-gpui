@@ -89,6 +89,7 @@ pub struct SettingsView {
     layout_profiles: LayoutProfiles,
     page: SettingsPage,
     body_scroll: ScrollHandle,
+    body_focus: FocusHandle,
     settings_search: Entity<InputState>,
     _settings_search: Subscription,
     shortcut_search: Entity<InputState>,
@@ -273,6 +274,7 @@ impl SettingsView {
             layout_profiles,
             page: SettingsPage::default(),
             body_scroll: ScrollHandle::new(),
+            body_focus: cx.focus_handle(),
             settings_search,
             _settings_search: settings_search_subscription,
             shortcut_search,
@@ -292,6 +294,9 @@ impl SettingsView {
                 let owner = workspace.downgrade();
                 let settings = cx.weak_entity();
                 cx.intercept_keystrokes(move |event, window, cx| {
+                    if window.default_prevented() {
+                        return;
+                    }
                     if owner
                         .upgrade()
                         .is_none_or(|ws| ws.read(cx).floating_terminal_visible())

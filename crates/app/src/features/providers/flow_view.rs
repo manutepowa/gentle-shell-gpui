@@ -196,6 +196,7 @@ impl ProvidersView {
                                                 .text_color(ui::faint()),
                                         )
                                     })
+                                    .child(crate::shared::ui::click_target())
                                     .child(
                                         Input::new(self.active_input()).appearance(false).small(),
                                     ),

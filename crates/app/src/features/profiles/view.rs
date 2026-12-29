@@ -199,6 +199,7 @@ impl ProfilesView {
                 ui::field()
                     .flex_1()
                     .min_w(rems(180. / 16.))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&self.name_input).appearance(false).small()),
             )
             .child(ui::tab_stop(

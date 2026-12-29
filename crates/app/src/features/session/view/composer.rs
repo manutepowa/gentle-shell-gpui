@@ -288,6 +288,9 @@ impl SessionView {
                             .label(compact_now)
                             .loading(compacting)
                             .disabled(compacting || !ready)
+                            .when(!compacting && ready, |d| {
+                                d.child(crate::shared::ui::click_target())
+                            })
                             .on_click(move |_, _, cx| {
                                 let _ = compact.update(cx, |this, cx| this.compact(None, cx));
                             }),
@@ -312,10 +315,11 @@ impl SessionView {
                     .child(checkbox_box(auto.unwrap_or(false)))
                     .child(auto_compact)
                     .when_some(auto.filter(|_| ready), |d, enabled| {
-                        d.on_click(move |_, _, cx| {
-                            let _ = toggle
-                                .update(cx, |this, cx| this.set_auto_compaction(!enabled, cx));
-                        })
+                        d.child(crate::shared::ui::click_target())
+                            .on_click(move |_, _, cx| {
+                                let _ = toggle
+                                    .update(cx, |this, cx| this.set_auto_compaction(!enabled, cx));
+                            })
                     })
                     .test_support()
                     .a11y_disabled(auto.is_none() || !ready)
@@ -333,6 +337,7 @@ impl SessionView {
                         IconName::ChevronRight
                     }))
                     .label(session_info)
+                    .child(crate::shared::ui::click_target())
                     .on_click(move |_, _, cx| {
                         let _ = toggle_details.update(cx, |this, cx| {
                             this.usage.session_details_expanded = !expanded;
@@ -363,6 +368,7 @@ impl SessionView {
             .min_w_0()
             .text_size(rems(14. / 16.))
             .cursor_text()
+            .when(ready, |d| d.child(crate::shared::ui::click_target()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -569,16 +575,23 @@ impl SessionView {
                 .rounded(px(999.))
                 .child(div().size(rems(9. / 16.)).rounded_sm().bg(ui::well()))
                 .tooltip(stop_tip(cx))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 .into_any_element(),
-            _ => Button::new("send")
-                .small()
-                .primary()
-                .rounded(px(999.))
-                .icon(Icon::new(IconName::ArrowUp))
-                .tooltip(send_tip)
-                .disabled(empty || !ready)
-                .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+            _ => div()
+                .relative()
+                .flex_none()
+                .when(!empty && ready, |d| d.child(ui::click_target()))
+                .child(
+                    Button::new("send")
+                        .small()
+                        .primary()
+                        .rounded(px(999.))
+                        .icon(Icon::new(IconName::ArrowUp))
+                        .tooltip(send_tip)
+                        .disabled(empty || !ready)
+                        .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+                )
                 .into_any_element(),
         };
 
@@ -603,6 +616,11 @@ impl SessionView {
             .tooltip(language::text(cx, "session.composer.attach_tooltip"))
             .disabled(!ready)
             .on_click(cx.listener(|this, _, window, cx| this.pick_attachments(window, cx)));
+        let attach = div()
+            .relative()
+            .flex_none()
+            .when(ready, |d| d.child(ui::click_target()))
+            .child(attach);
         // The mic toggle beside send, only on a Shell with the voice domain.
         let voice = self.render_voice_button(cx);
         // The profile, model, effort and plan chips every style keeps together.
@@ -988,6 +1006,7 @@ impl SessionView {
                     let stop = language::text(cx, "session.composer.stop");
                     Tooltip::new(format!("{stop} ({keys})")).build(window, cx)
                 })
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 .child(div().size(rems(8. / 16.)).rounded_sm().bg(ui::fg()))
                 .child(
@@ -1028,6 +1047,7 @@ impl SessionView {
                     d.text_color(ui::muted())
                         .cursor_pointer()
                         .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
                 }
             })
@@ -1066,6 +1086,7 @@ impl SessionView {
                         .tooltip(move |window, cx| {
                             Tooltip::new(stop_agent.clone()).build(window, cx)
                         })
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 } else if blocked {
                     d.opacity(0.6)
@@ -1073,6 +1094,7 @@ impl SessionView {
                     d.cursor_pointer()
                         .hover(|s| s.text_color(ui::fg()))
                         .tooltip(move |window, cx| Tooltip::new(send_tip.clone()).build(window, cx))
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
                 }
             })
@@ -1109,6 +1131,7 @@ impl SessionView {
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.85))
                 .tooltip(move |window, cx| Tooltip::new(stop_tip(cx)).build(window, cx))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 .child(div().size(rems(9. / 16.)).rounded_sm().bg(ui::screen_bg()))
                 .test_support()
@@ -1122,6 +1145,7 @@ impl SessionView {
                 } else {
                     d.cursor_pointer()
                         .hover(|s| s.opacity(0.85))
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
                 }
             })

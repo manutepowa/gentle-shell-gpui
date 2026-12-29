@@ -46,6 +46,7 @@ impl Workspace {
                 ))
                 .build(window, cx)
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar_compact(cx)))
             .child(Icon::new(if compact {
                 IconName::PanelLeftOpen
@@ -70,6 +71,7 @@ impl Workspace {
                     // The field's own Cut/Copy/Paste menu is the only one.
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .child(Icon::new(IconName::Search).small().text_color(ui::faint()))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&self.tab_search).appearance(false).small()),
             )
     }
@@ -270,6 +272,7 @@ impl Workspace {
                     .tooltip(move |window, cx| Tooltip::new(close_tip.clone()).build(window, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.close_tab_by_id(id, window, cx);
@@ -370,6 +373,7 @@ impl Workspace {
                                 cx.reduce_motion(),
                             )
                         })
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(pane) = pane {
                                 this.reveal_pane(pane, window, cx);
@@ -450,6 +454,7 @@ impl Workspace {
                         .h(rems(ROW / 16.))
                         .px_1()
                         .cursor_pointer()
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.toggle_sidebar_space(index, cx);
@@ -479,9 +484,10 @@ impl Workspace {
                     .when(
                         !self.renaming_workspace(index, WorkspaceMenuSource::SidebarRow),
                         |d| {
-                            d.on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_workspace(index, window, cx)
-                            }))
+                            d.child(crate::shared::ui::click_target())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.select_workspace(index, window, cx)
+                                }))
                         },
                     )
                     .child(workspace_avatar(&space.mark))
@@ -542,6 +548,7 @@ impl Workspace {
                     })
                     // Open the workspace-owned menu directly. Do not combine
                     // a stopped mouse-down with Button's dropdown trigger.
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {

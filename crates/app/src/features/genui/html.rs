@@ -859,6 +859,9 @@ impl HtmlView {
             .justify_center()
             .cursor_pointer()
             .hover(|d| d.bg(ui::surface_hover()))
+            .when(self.spec.is_some(), |d| {
+                d.child(crate::shared::ui::click_target())
+            })
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.spec.is_some() {
                     cx.emit(DiagramEvent::Expand);

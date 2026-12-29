@@ -206,6 +206,7 @@ impl Music {
                                 })
                                 .build(window, cx)
                             })
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(|this, _, _, cx| this.toggle(cx)))
                             .child(
                                 Icon::new(if playing {
@@ -228,11 +229,14 @@ impl Music {
                     .child(div().w(px(1.)).h(rems(1.)).mx_1().bg(ui::border()))
                     .child(Icon::new(IconName::Volume2).small().text_color(ui::faint()))
                     .child(
-                        div().flex_1().child(
-                            Slider::new(&self.volume)
-                                .horizontal()
-                                .accessibility_label(language::text(cx, "music.volume_label")),
-                        ),
+                        div()
+                            .flex_1()
+                            .child(crate::shared::ui::click_target())
+                            .child(
+                                Slider::new(&self.volume)
+                                    .horizontal()
+                                    .accessibility_label(language::text(cx, "music.volume_label")),
+                            ),
                     )
                     .child(
                         div()
@@ -260,6 +264,7 @@ impl Music {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&self.mood).appearance(false).small()),
                     )
                     .child(
@@ -374,6 +379,7 @@ impl RenderOnce for MusicTrigger {
             .aria_expanded(self.open)
             // The popover opens on mouse down; listening for the click lets
             // a screen reader press it.
+            .child(crate::shared::ui::click_target())
             .on_click(|_, _, _| {})
             .size(rems(28. / 16.))
             .flex()

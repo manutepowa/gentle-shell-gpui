@@ -52,6 +52,7 @@ pub fn surface<E: InteractiveElement, T: 'static>(
 mod tests {
     use super::surface;
     use ::gpui::{self, KeyContext, Keystroke};
+    use core::prelude::v1::test;
     use gentle_core::keymap;
     use gpui_kit::*;
 

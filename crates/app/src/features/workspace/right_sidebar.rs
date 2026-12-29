@@ -594,7 +594,7 @@ impl Workspace {
                 self.ensure_sidebar_history(self.history_folder(cx), window, cx);
             } else if let Some(tree) = self.sidebar.clone() {
                 tree.update(cx, |tree, cx| {
-                    tree.select_sidebar_tool(p.dock == LayoutTool::Git, window, cx);
+                    tree.restore_sidebar_tool(p.dock == LayoutTool::Git, window, cx);
                 });
             }
         }
@@ -1493,6 +1493,21 @@ mod narrow_window_tests {
         let button = cx.debug_bounds("close-responsive-tool").expect("a way out");
         cx.simulate_click(button.center(), Modifiers::none());
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn mounting_hidden_files_preserves_the_active_keyboard_target(cx: &mut TestAppContext) {
+        let (workspace, mut cx, folder) = with_files(false, cx);
+        act(&workspace, &mut cx, |ws, window, cx| {
+            ws.focus_active(window, cx);
+            let agent = ws.active_session().unwrap();
+            let target = agent.read(cx).keyboard_target(cx);
+            assert!(target.is_focused(window));
+            let tree = cx
+                .new(|cx| crate::features::files::FileTreeView::new(folder.0.clone(), window, cx));
+            ws.set_sidebar(tree, window, cx);
+            assert!(target.is_focused(window));
+        });
     }
 
     #[gpui_kit::test]

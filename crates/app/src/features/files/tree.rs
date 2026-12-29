@@ -765,8 +765,22 @@ impl FileTreeView {
     }
 
     pub fn select_sidebar_tool(&mut self, git: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_sidebar_tool(git, window, cx);
+        self.focus_active_list(window, cx);
+    }
+
+    /// Restoring a layout must not move focus into a possibly hidden sidebar.
+    pub fn restore_sidebar_tool(&mut self, git: bool, window: &mut Window, cx: &mut Context<Self>) {
         let tab = if git { self.last_git_tab } else { Tab::Files };
         self.set_tab(tab, window, cx);
+    }
+
+    fn focus_active_list(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.tab {
+            Tab::Files if self.editing.is_none() => self.focus.focus(window, cx),
+            Tab::Changes => self.changes.focus_handle(cx).focus(window, cx),
+            _ => {}
+        }
     }
 
     fn set_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
@@ -788,15 +802,13 @@ impl FileTreeView {
     /// Show the Files tab and focus it.
     pub fn focus_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(Tab::Files, window, cx);
-        self.focus.focus(window, cx);
+        self.focus_active_list(window, cx);
     }
 
     /// Show the Changes tab and focus its list.
     pub fn focus_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(Tab::Changes, window, cx);
-        self.changes.update(cx, |changes, cx| {
-            changes.focus_handle(cx).focus(window, cx);
-        });
+        self.focus_active_list(window, cx);
     }
 
     fn refresh_git(&mut self, cx: &mut Context<Self>) {
@@ -2310,7 +2322,10 @@ impl FileTreeView {
         let active = self.tab == tab;
         let label = language::text(cx, label_key);
         ui::sidebar_section_tab(icon, label, count, active)
-            .on_click(cx.listener(move |this, _, window, cx| this.set_tab(tab, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.set_tab(tab, window, cx);
+                this.focus_active_list(window, cx);
+            }))
             .test_support()
     }
 }
@@ -2770,6 +2785,17 @@ mod show_ignored_tests {
         cx.run_until_parked();
         cx.update(|window, cx| tree.update(cx, |tree, cx| tree.focus_files(window, cx)));
         cx.run_until_parked();
+        cx.update(|window, cx| {
+            tree.update(cx, |tree, cx| tree.select_sidebar_tool(true, window, cx))
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            use gpui_kit::Focusable as _;
+            assert!(tree.read(cx).changes.focus_handle(cx).is_focused(window));
+            tree.update(cx, |tree, cx| tree.select_sidebar_tool(false, window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| assert!(tree.read(cx).focus.is_focused(window)));
         cx.simulate_keystrokes("down");
         cx.run_until_parked();
         let (scroll, selected) = tree.read_with(cx, |tree, _| {

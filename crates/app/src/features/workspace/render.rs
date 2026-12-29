@@ -1564,6 +1564,20 @@ pub(super) mod tests {
         for close in [toggle, "ctrl-alt-0", "agents-close", "agents-footer-close"] {
             cx.simulate_keystrokes(toggle);
             draw(&mut cx);
+            // Opening the panel must be enough: no mouse click to claim focus.
+            let initial = session.read_with(&cx, |view, _| view.agents_list_offset());
+            cx.simulate_keystrokes("alt-shift-j");
+            draw(&mut cx);
+            assert!(
+                session.read_with(&cx, |view, _| view.agents_list_offset()) < initial,
+                "opening Agents should focus its list"
+            );
+            cx.simulate_keystrokes("alt-shift-k");
+            draw(&mut cx);
+            assert_eq!(
+                session.read_with(&cx, |view, _| view.agents_list_offset()),
+                initial
+            );
             let at = cx
                 .debug_bounds("agents-left")
                 .expect("agents column")

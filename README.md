@@ -150,7 +150,7 @@ One workspace per project, each with its own folder and tabs, saved and restored
 - **Tiling panes**: agent, terminal and file panes split like Hyprland's dwindle (`⌘D`), resize like tmux, and move by dragging; every close can be undone (`⌥⌘T`).
 - **Horizontal or vertical tabs**: tabs in the title bar, or a project navigator on the left with pinning, multi-select and an icon rail.
 - **`gsd` from your terminal**: `gsd <folder>` opens a folder as a workspace in the running app; `⌘O` opens an [oil.nvim](https://github.com/stevearc/oil.nvim)-style folder explorer.
-- **Keyboard scrolling**: `Alt+Shift+J` scrolls the focused panel down half a page and `Alt+Shift+K` scrolls it up. From the composer they scroll the conversation without moving the cursor. In `keymap.json`, the actions are still `session::ScrollConversationDown` and `session::ScrollConversationUp` (context: `GentleSession || GentleScroll`).
+- **Keyboard scrolling**: `Alt+Shift+J` scrolls the focused panel down half a page and `Alt+Shift+K` scrolls it up. Opening Agents or switching its tabs focuses the main column. Selecting Files or Changes focuses that list. From the composer these shortcuts scroll the conversation without moving the cursor. In `keymap.json`, the actions are still `session::ScrollConversationDown` and `session::ScrollConversationUp` (context: `GentleSession || GentleScroll`).
 - **A leader key**: `⌃Space` then one key splits, focuses, opens tabs or switches workspaces; every shortcut is yours to change in `keymap.json`.
 
 **[Docs →](docs/features.md#your-workspace)**

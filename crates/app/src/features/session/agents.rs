@@ -352,13 +352,13 @@ pub struct AgentsPanel {
     /// The detail pane's scroll.
     pub(crate) detail_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
+    rendered_tab: Option<AgentsTab>,
     panel_focus: OnceCell<FocusHandle>,
     left_focus: OnceCell<FocusHandle>,
     detail_focus: OnceCell<FocusHandle>,
 }
 
-/// The two columns scroll independently. Keep their focus handles across
-/// redraws without taking the keyboard from the session when the panel opens.
+/// The two columns scroll independently and keep their focus across redraws.
 fn agents_pane<T: 'static>(
     pane: Stateful<Div>,
     focus: &OnceCell<FocusHandle>,
@@ -1063,6 +1063,7 @@ impl SessionView {
 
     pub(super) fn close_agents(&mut self, cx: &mut Context<Self>) {
         self.agents_panel.open = false;
+        self.agents_panel.rendered_tab = None;
         self.agents_panel.selected_job = None;
         if !self.agents_dock.open {
             self._agents_ticker = Task::ready(());
@@ -1243,13 +1244,13 @@ impl SessionView {
             return None;
         }
         session.update(cx, |session, cx| {
-            // The modal is a sibling of the session, not a child of the composer.
-            let focus = session
-                .agents_panel
-                .panel_focus
-                .get_or_init(|| cx.focus_handle());
-            if !focus.contains_focused(window, cx) {
-                window.focus(focus, cx);
+            // Only claim the list on entry or a tab transition. In particular,
+            // activity updates must not steal focus from the detail column.
+            let panel = &mut session.agents_panel;
+            let changed = panel.rendered_tab.replace(panel.tab) != Some(panel.tab);
+            let root = panel.panel_focus.get_or_init(|| cx.focus_handle());
+            if changed || root.is_focused(window) || !root.contains_focused(window, cx) {
+                window.focus(panel.left_focus.get_or_init(|| cx.focus_handle()), cx);
             }
             session.render_agents_panel(cx)
         })
@@ -2488,6 +2489,7 @@ mod tests {
                 h_flex().children(self.panes.iter().enumerate().map(|(i, (focus, scroll))| {
                     let pane = div()
                         .id(("pane", i))
+                        .debug_selector(move || format!("scroll-pane-{i}"))
                         .size(px(100.))
                         .child(div().h(px(400.)));
                     super::agents_pane(pane, focus, scroll, cx)
@@ -2506,11 +2508,18 @@ mod tests {
                 [pair.panes[0].1.offset().y, pair.panes[1].1.offset().y]
             })
         };
-        cx.simulate_click(point(px(50.), px(50.)), Modifiers::none());
+        let left = cx.debug_bounds("scroll-pane-0").unwrap();
+        let right = cx.debug_bounds("scroll-pane-1").unwrap();
+        cx.simulate_click(left.center(), Modifiers::none());
+        cx.update(|window, cx| {
+            let (focus, scroll) = &pair.read(cx).panes[0];
+            assert!(focus.get().unwrap().is_focused(window));
+            assert!(scroll.max_offset().y >= px(50.));
+        });
         cx.simulate_keystrokes("alt-shift-j");
         cx.run_until_parked();
         assert_eq!(offsets(cx), [px(-50.), px(0.)]);
-        cx.simulate_click(point(px(150.), px(50.)), Modifiers::none());
+        cx.simulate_click(right.center(), Modifiers::none());
         cx.simulate_keystrokes("alt-shift-j");
         cx.run_until_parked();
         assert_eq!(offsets(cx), [px(-50.), px(-50.)]);

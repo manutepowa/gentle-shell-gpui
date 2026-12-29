@@ -1990,15 +1990,23 @@ impl SessionView {
 
     /// `/copy`: RPC `get_last_assistant_text` to the clipboard.
     pub(super) fn copy_last_answer(&mut self, cx: &mut Context<Self>) {
+        self.with_last_answer(cx, Self::copy_text);
+    }
+
+    pub(super) fn with_last_answer(
+        &self,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
         self.request(
             json!({"type": "get_last_assistant_text"}),
             cx,
-            |this, result, cx| {
+            move |this, result, cx| {
                 let Some(data) = this.report(result) else {
                     return;
                 };
                 match data["text"].as_str().filter(|t| !t.trim().is_empty()) {
-                    Some(text) => this.copy_text(text.to_string(), cx),
+                    Some(text) => then(this, text.to_string(), cx),
                     None => this.toast(
                         Notification::warning(language::text(cx, "session.copy.no_answer")),
                         cx,

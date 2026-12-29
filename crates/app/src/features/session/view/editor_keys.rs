@@ -2,7 +2,9 @@
 
 use gpui_kit::*;
 
-use crate::features::session::{ClearComposer, DeleteToLineEnd, DeleteToLineStart, SessionView};
+use crate::features::session::{
+    ClearComposer, CopyLastAnswer, DeleteToLineEnd, DeleteToLineStart, SessionView,
+};
 
 impl SessionView {
     /// Resolve against the live keymap before the interrupt and input intercept
@@ -48,6 +50,7 @@ impl SessionView {
                                 DeleteToLineStart.name(),
                                 DeleteToLineEnd.name(),
                                 ClearComposer.name(),
+                                CopyLastAnswer.name(),
                             ]
                             .contains(&binding.action().name())
                         })
@@ -71,6 +74,13 @@ impl SessionView {
             && !keystroke.modifiers.function
         {
             return false;
+        }
+        if name == CopyLastAnswer.name() {
+            if self.composer.read(cx).is_copyable() {
+                return false;
+            }
+            self.copy_last_answer(cx);
+            return true;
         }
         match Some(name) {
             Some(name) if name == DeleteToLineStart.name() => self.edit_composer("u", window, cx),

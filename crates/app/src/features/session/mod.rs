@@ -26,6 +26,7 @@ pub(crate) mod builtins;
 pub mod chat_width;
 pub(crate) mod command_center;
 mod events;
+mod external_editor;
 mod fork;
 mod held;
 mod history;
@@ -73,7 +74,10 @@ actions!(
         ToggleVoice,
         DeleteToLineStart,
         DeleteToLineEnd,
-        ClearComposer
+        ClearComposer,
+        CopyLastAnswer,
+        EditPrompt,
+        OpenLastAnswer
     ]
 );
 
@@ -323,6 +327,7 @@ pub struct SessionView {
     /// attachment's first one.
     remote_shown: Option<(usize, u64)>,
     composer: Entity<TextareaState>,
+    external_editor: Option<external_editor::ExternalEditor>,
     /// The composer has the keyboard: its border takes the accent.
     composer_focused: bool,
     /// The draft region voice owns while recording: the live partial text,
@@ -608,6 +613,9 @@ impl SessionView {
             cx.intercept_keystrokes(move |event, window, cx| {
                 let consumed = weak
                     .update(cx, |this, cx| {
+                        if this.external_editor.is_some() {
+                            return false;
+                        }
                         this.escape_key(&event.keystroke, cx);
                         let edited = this.composer_edit_key(&event.keystroke, window, cx);
                         let interrupted = this.interrupt_key(&event.keystroke, edited, window, cx);
@@ -695,6 +703,7 @@ impl SessionView {
             end_remote: false,
             remote_shown: None,
             composer,
+            external_editor: None,
             composer_focused: false,
             voice_provisional: Default::default(),
             voice_send_pending: false,
@@ -1097,6 +1106,9 @@ impl SessionView {
     /// (whose keys it reads), else the composer. Focusing it leaves what
     /// was typed in the dialog's field as it is.
     pub fn keyboard_target(&self, cx: &App) -> FocusHandle {
+        if let Some(editor) = &self.external_editor {
+            return editor.view.focus_handle(cx);
+        }
         match self.extension.dialogs.front().map(|d| &d.method) {
             Some(UiMethod::Input { .. } | UiMethod::Editor { .. }) => {
                 self.dialog_input.read(cx).focus_handle(cx)

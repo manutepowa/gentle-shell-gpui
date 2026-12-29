@@ -2872,6 +2872,15 @@ impl Render for SessionView {
         RENDERS.with(|renders| renders.set(renders.get() + 1));
         // Its indicators on the live layer are placed again as it draws.
         self.live_slots.clear(cx.entity_id());
+        // Keep session actions (notably Escape) out of the editor's key context.
+        if let Some(editor) = &self.external_editor {
+            return div()
+                .track_focus(&self.focus_handle)
+                .size_full()
+                .bg(ui::popover_bg())
+                .child(editor.view.clone())
+                .into_any_element();
+        }
         // A tab starts its backend once shown.
         self.ensure_started(window, cx);
         self.sync_view(cx);
@@ -3196,6 +3205,9 @@ impl Render for SessionView {
             .on_action(cx.listener(Self::delete_to_line_start))
             .on_action(cx.listener(Self::delete_to_line_end))
             .on_action(cx.listener(Self::clear_composer))
+            .on_action(cx.listener(Self::on_copy_last_answer))
+            .on_action(cx.listener(Self::edit_prompt))
+            .on_action(cx.listener(Self::open_last_answer))
             .capture_action(cx.listener(Self::copy_selection))
             .capture_key_down(cx.listener(Self::on_dialog_key))
             .capture_key_down(cx.listener(Self::on_voice_key_repeat))
@@ -3208,6 +3220,7 @@ impl Render for SessionView {
             })
             .children(self.genui.render_pinned(cx))
             .children(self.render_link_menu())
+            .into_any_element()
     }
 }
 

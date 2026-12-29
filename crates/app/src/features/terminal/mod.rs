@@ -644,6 +644,13 @@ impl TerminalView {
         Self::build(Launch::Pty(cwd, None, login_shell), window, cx)
     }
 
+    /// Run the editor directly, like a backend command: no shell parsing,
+    /// login scripts or idle-shell Ctrl+C handling.
+    pub(crate) fn editor(argv: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let home = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
+        Self::build(Launch::Pty(home, Some(argv), login_shell), window, cx)
+    }
+
     /// A shell of this computer in `cwd` that runs `shell` instead of the
     /// user's login shell.
     #[cfg(all(test, unix))]

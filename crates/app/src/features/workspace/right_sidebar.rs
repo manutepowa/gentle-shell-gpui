@@ -1496,21 +1496,6 @@ mod narrow_window_tests {
     }
 
     #[gpui_kit::test]
-    fn mounting_hidden_files_preserves_the_active_keyboard_target(cx: &mut TestAppContext) {
-        let (workspace, mut cx, folder) = with_files(false, cx);
-        act(&workspace, &mut cx, |ws, window, cx| {
-            ws.focus_active(window, cx);
-            let agent = ws.active_session().unwrap();
-            let target = agent.read(cx).keyboard_target(cx);
-            assert!(target.is_focused(window));
-            let tree = cx
-                .new(|cx| crate::features::files::FileTreeView::new(folder.0.clone(), window, cx));
-            ws.set_sidebar(tree, window, cx);
-            assert!(target.is_focused(window));
-        });
-    }
-
-    #[gpui_kit::test]
     fn a_tool_with_no_room_yields_and_comes_back(cx: &mut TestAppContext) {
         let (workspace, mut cx, _folder) = with_files(true, cx);
         // Launched narrow, and narrowed from a window that had room.
@@ -1557,6 +1542,21 @@ mod narrow_window_tests {
         // It takes nothing from the pane when it comes back.
         assert_eq!(at(1440., &workspace, &mut cx), Shown::Docked);
         assert_eq!(held(&workspace, &mut cx), (false, true));
+    }
+
+    #[gpui_kit::test]
+    fn mounting_hidden_files_preserves_the_active_keyboard_target(cx: &mut TestAppContext) {
+        let (workspace, mut cx, folder) = with_files(false, cx);
+        act(&workspace, &mut cx, |ws, window, cx| {
+            ws.focus_active(window, cx);
+            let agent = ws.active_session().unwrap();
+            let target = agent.read(cx).keyboard_target(cx);
+            assert!(target.is_focused(window));
+            let tree = cx
+                .new(|cx| crate::features::files::FileTreeView::new(folder.0.clone(), window, cx));
+            ws.set_sidebar(tree, window, cx);
+            assert!(target.is_focused(window));
+        });
     }
 
     #[gpui_kit::test]

@@ -1611,7 +1611,7 @@ impl ChangesView {
             )
             .into_any_element();
         }
-        let list = div()
+        div()
             .track_focus(&self.focus)
             .key_context("GentleScroll")
             .relative()
@@ -1633,8 +1633,14 @@ impl ChangesView {
                 .py_1()
                 .track_scroll(&self.scroll),
             )
-            .vertical_scrollbar(&self.scroll);
-        crate::shared::keyboard_scroll::surface(list, &self.scroll.0.borrow().base_handle, cx)
+            .vertical_scrollbar(&self.scroll)
+            .map(|list| {
+                crate::shared::keyboard_scroll::surface(
+                    list,
+                    &self.scroll.0.borrow().base_handle,
+                    cx,
+                )
+            })
             .into_any_element()
     }
 

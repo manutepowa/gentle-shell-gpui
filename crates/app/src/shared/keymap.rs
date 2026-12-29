@@ -59,6 +59,9 @@ fn edit_at(
     template: impl FnOnce() -> String,
     change: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<(), String> {
+    let target = super::config_write_path(path)
+        .map_err(|e| format!("couldn't resolve {}: {e}", path.display()))?;
+    let path = target.as_path();
     create_if_missing(path, template)?;
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("couldn't read {}: {e}", path.display()))?;

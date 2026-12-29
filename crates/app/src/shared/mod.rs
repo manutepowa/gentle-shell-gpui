@@ -24,3 +24,15 @@ pub mod surge;
 pub mod themes;
 pub mod ui;
 pub mod vim_keys;
+
+/// Rename replaces a symlink rather than following it. Resolve it before
+/// reading so the temporary file and the rename use the same target.
+/// Allow new files, but never replace a dangling link.
+fn config_write_path(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_symlink() => path.canonicalize(),
+        Ok(_) => Ok(path.to_owned()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(path.to_owned()),
+        Err(err) => Err(err),
+    }
+}

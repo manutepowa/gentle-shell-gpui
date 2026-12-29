@@ -227,9 +227,10 @@ fn update_settings(
     change: impl FnOnce(&mut serde_json::Map<String, Value>),
 ) -> std::io::Result<()> {
     let _guard = SETTINGS_WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let mut object = settings_to_update(path)?;
+    let path = super::config_write_path(path)?;
+    let mut object = settings_to_update(&path)?;
     change(&mut object);
-    write_settings(path, object)
+    write_settings(&path, object)
 }
 
 /// Set `key` in the app's settings file, keeping every other key.

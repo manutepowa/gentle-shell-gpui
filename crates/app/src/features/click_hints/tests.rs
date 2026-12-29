@@ -179,11 +179,25 @@ fn click_hints_leave_right_rail_icons_clear_while_filtering(cx: &mut TestAppCont
         let first = cx.debug_bounds("hint-AF").unwrap();
         let second = cx.debug_bounds("hint-AG").unwrap();
         assert!(!first.intersects(&second));
-        for toolbar in [first, second] {
-            assert!(toolbar.top() >= px(212.) || toolbar.bottom() <= px(180.));
+        let offset = px(9.5 * rem / 16. + 1.);
+        if rem == 24. {
+            // The badges are wider than the adjacent tools at 150%.
+            assert_eq!(first.top(), px(213.));
+            assert_eq!(second.top(), px(211.));
+            assert!(second.left() >= px(344.), "{second:?}");
+        } else {
+            for toolbar in [first, second] {
+                assert!(
+                    (toolbar.top() - px(196.) - offset).abs() <= px(0.5),
+                    "{toolbar:?}"
+                );
+            }
         }
         let badge = cx.debug_bounds("hint-SA").unwrap();
-        assert!(badge.right() <= px(704.), "{badge:?}");
+        assert!(
+            (px(720.) - badge.right() - offset).abs() <= px(0.5),
+            "{badge:?}"
+        );
         assert!(badge.bottom() >= px(396.) && badge.top() <= px(428.));
         cx.simulate_keystrokes("s");
         cx.run_until_parked();
@@ -233,7 +247,7 @@ fn click_hints_keep_rail_labels_aligned_beside_file_rows(cx: &mut TestAppContext
                 "{id}: {badge:?}"
             );
             assert!(
-                badge.right() >= px(686.) && badge.right() <= px(697.),
+                (badge.right() - px(696.5)).abs() <= px(0.5),
                 "{id}: {badge:?}"
             );
             if gutter == 32. {
@@ -290,12 +304,16 @@ fn click_hints_clear_stacked_tools_search_and_button_text(cx: &mut TestAppContex
         for (i, control) in controls.iter().enumerate() {
             // The search text can fill all 244px, including the final 64px.
             // There is room outside for both its own badge and the toolbar's.
-            if badge.intersects(control) {
+            if i < 6 && i == placed.len() - 1 && badge.intersects(control) {
+                // Only the tool's own padding is available beside its glyph.
+                assert_eq!(badge.right(), control.center().x - px(10.5));
+            } else if badge.intersects(control) {
                 covered.push((id, i, badge));
             }
         }
     }
     assert!(covered.is_empty(), "{covered:?}");
+    assert_eq!(cx.debug_bounds("hint-SS").unwrap().top(), px(341.));
 }
 
 #[gpui::test]

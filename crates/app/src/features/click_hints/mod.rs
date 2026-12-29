@@ -57,16 +57,27 @@ impl Hint {
             .max(font_size + px(2.))
             .ceil();
         let w = h.max(text.width + rem * 0.75 + px(2.)).ceil();
-        let gap = px(2.);
+        let gap = px(1.);
         let viewport = window.viewport_size();
         let b = self.bounds;
         let c = self.position;
         let x = c.x - w * 0.5;
         let y = c.y - h * 0.5;
-        let left = point(b.left() - gap - w, y);
-        let right = point(b.right() + gap, y);
-        let above = point(x, b.top() - gap - h);
-        let below = point(x, b.bottom() + gap);
+        // Centered, near-square tools have padding around the glyph. Keep
+        // text controls and partially covered targets at their full bounds.
+        let anchor = if c == b.center() && (b.size.width - b.size.height).abs() <= px(2.) {
+            let half = rem * TOOL_HALF_HEIGHT_REMS;
+            b.intersect(&Bounds::new(
+                point(c.x - half, c.y - half),
+                size(half * 2., half * 2.),
+            ))
+        } else {
+            b
+        };
+        let left = point(anchor.left() - gap - w, y);
+        let right = point(anchor.right() + gap, y);
+        let above = point(x, anchor.top() - gap - h);
+        let below = point(x, anchor.bottom() + gap);
         // Keep a vertical rail in one column. A neighboring file row can
         // fill the gutter: use the icon's padding before its trailing text,
         // rather than jumping past another icon to find an empty slot.
@@ -80,26 +91,19 @@ impl Hint {
                     && dy <= b.size.height * 1.5
             })
         {
-            let padded = point(
-                left.x + (b.size.width * 0.5 - rem * TOOL_HALF_HEIGHT_REMS).max(px(0.)),
-                y,
-            );
-            for p in [left, padded] {
-                let badge = Bounds::new(p, size(w, h));
-                if p.x >= px(0.)
-                    && p.y >= px(0.)
-                    && badge.bottom() <= viewport.height
-                    && !placed.iter().any(|other| badge.intersects(other))
-                    && controls.iter().all(|other| {
-                        !badge.intersects(other)
-                            || other.center() == b.center()
-                            || (p == padded
-                                && other.size.width >= rem * LONG_ROW_REMS
-                                && badge.left() >= other.right() - w)
-                    })
-                {
-                    return badge;
-                }
+            let badge = Bounds::new(left, size(w, h));
+            if left.x >= px(0.)
+                && left.y >= px(0.)
+                && badge.bottom() <= viewport.height
+                && !placed.iter().any(|other| badge.intersects(other))
+                && controls.iter().all(|other| {
+                    !badge.intersects(other)
+                        || other.center() == b.center()
+                        || (other.size.width >= rem * LONG_ROW_REMS
+                            && badge.left() >= other.right() - w)
+                })
+            {
+                return badge;
             }
         }
         // These inset candidates overlap the row, so they can only win
@@ -139,6 +143,15 @@ impl Hint {
             [below, above, left, right]
         };
         candidates.extend(sides);
+        // A wide badge can reach into the next tool's padding at high zoom.
+        if anchor != b {
+            candidates.extend([
+                point(x, b.bottom() + gap),
+                point(x, b.top() - gap - h),
+                point(b.left() - gap - w, y),
+                point(b.right() + gap, y),
+            ]);
+        }
         // A stacked toolbar may block all four neighbors. Search outward
         // in badge-sized steps, also sliding along each side.
         let max_x = (viewport.width - w).max(px(0.));
@@ -170,6 +183,9 @@ impl Hint {
                 let mut covered = 0;
                 let mut centers = 0;
                 for other in controls {
+                    if other.center() == c && anchor != b && !badge.intersects(&anchor) {
+                        continue;
+                    }
                     if badge.intersects(other) {
                         covered += 1;
                         centers += usize::from(badge.contains(&other.center()));

@@ -1202,7 +1202,7 @@ impl Workspace {
         view.update(cx, |tree, cx| {
             tree.set_original_tabs(original_tabs, cx);
             tree.set_integrated_history(integrated_history, cx);
-            tree.select_sidebar_tool(git, window, cx);
+            tree.restore_sidebar_tool(git, window, cx);
             tree.set_visible(visible, cx);
         });
         // One running verification and at most one successor per source.

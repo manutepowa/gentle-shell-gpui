@@ -19,6 +19,7 @@ use gpui_kit::*;
 use super::attachments;
 use super::state::BackendStatus;
 use super::{CONTEXT, SessionView};
+use crate::shared::keyboard_scroll;
 use crate::shared::language;
 use crate::shared::overlay::LiveSlots;
 use crate::shared::ui;
@@ -3192,7 +3193,7 @@ impl Render for SessionView {
 
         // A node, so a dialog's highlighted option, under the focused
         // session, can claim it (`aria_active_descendant`).
-        h_flex()
+        keyboard_scroll::on_scroll(h_flex(), cx, Self::scroll_half_page)
             .id("session-view")
             .role(Role::Group)
             .key_context(CONTEXT)

@@ -617,6 +617,12 @@ pub fn leader_warning(leader: &str, bound: &[DefaultKey]) -> Option<Issue> {
 /// `gentle::ActivateTab1` "Activate tab 1"; an all-capitals word (`URL`)
 /// keeps its capitals.
 pub fn action_label(action: &str) -> String {
+    // These saved binding IDs predate scrolling outside the conversation.
+    match action {
+        "session::ScrollConversationUp" => return "Scroll up half a page".into(),
+        "session::ScrollConversationDown" => return "Scroll down half a page".into(),
+        _ => {}
+    }
     let name = action.rsplit_once("::").map_or(action, |(_, n)| n);
     let chars: Vec<char> = name.chars().collect();
     let mut words: Vec<String> = Vec::new();

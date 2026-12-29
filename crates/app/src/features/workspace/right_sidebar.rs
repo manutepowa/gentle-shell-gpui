@@ -419,7 +419,14 @@ impl Workspace {
             self.ensure_sidebar_agents(window, cx);
         } else if let Some(tree) = self.sidebar.clone() {
             tree.update(cx, |tree, cx| {
-                tree.select_sidebar_tool(tool == LayoutTool::Git, window, cx);
+                let git = tool == LayoutTool::Git;
+                if self.sidebar_visible {
+                    tree.select_sidebar_tool(git, window, cx);
+                } else {
+                    // Revealing the dock with the mouse keeps the active pane's
+                    // keyboard. Explicit focus commands choose their own target.
+                    tree.restore_sidebar_tool(git, window, cx);
+                }
             });
         }
         if self.sidebar_visible {
@@ -594,7 +601,7 @@ impl Workspace {
                 self.ensure_sidebar_history(self.history_folder(cx), window, cx);
             } else if let Some(tree) = self.sidebar.clone() {
                 tree.update(cx, |tree, cx| {
-                    tree.select_sidebar_tool(p.dock == LayoutTool::Git, window, cx);
+                    tree.restore_sidebar_tool(p.dock == LayoutTool::Git, window, cx);
                 });
             }
         }
@@ -1598,6 +1605,21 @@ mod narrow_window_tests {
         // It takes nothing from the pane when it comes back.
         assert_eq!(at(1440., &workspace, &mut cx), Shown::Docked);
         assert_eq!(held(&workspace, &mut cx), (false, true));
+    }
+
+    #[gpui_kit::test]
+    fn mounting_hidden_files_preserves_the_active_keyboard_target(cx: &mut TestAppContext) {
+        let (workspace, mut cx, folder) = with_files(false, cx);
+        act(&workspace, &mut cx, |ws, window, cx| {
+            ws.focus_active(window, cx);
+            let agent = ws.active_session().unwrap();
+            let target = agent.read(cx).keyboard_target(cx);
+            assert!(target.is_focused(window));
+            let tree = cx
+                .new(|cx| crate::features::files::FileTreeView::new(folder.0.clone(), window, cx));
+            ws.set_sidebar(tree, window, cx);
+            assert!(target.is_focused(window));
+        });
     }
 
     #[gpui_kit::test]

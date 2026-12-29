@@ -365,9 +365,12 @@ fn agents_pane<T: 'static>(
     scroll: &ScrollHandle,
     cx: &mut Context<T>,
 ) -> Stateful<Div> {
-    pane.track_focus(focus.get_or_init(|| cx.focus_handle()))
+    let pane = pane
+        .track_focus(focus.get_or_init(|| cx.focus_handle()))
+        .key_context("GentleScroll")
         .overflow_y_scroll()
-        .track_scroll(scroll)
+        .track_scroll(scroll);
+    crate::shared::keyboard_scroll::surface(pane, scroll, cx)
 }
 
 /// The rendered Markdown of the thread the Activity tab shows: one state
@@ -1043,6 +1046,20 @@ impl SessionView {
     pub(super) fn dismiss_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_agents(cx);
         window.focus(&self.keyboard_target(cx), cx);
+    }
+
+    /// On dismissal the previous frame still identifies the panel that
+    /// owned the keyboard, even when it belonged to a different split.
+    pub(crate) fn agents_panel_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.agents_panel
+            .panel_focus
+            .get()
+            .is_some_and(|focus| focus.contains_focused(window, cx))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn agents_list_offset(&self) -> Pixels {
+        self.agents_panel.list_scroll.offset().y
     }
 
     pub(super) fn close_agents(&mut self, cx: &mut Context<Self>) {
@@ -2478,6 +2495,57 @@ mod tests {
     use pi_rpc::desktop_rpc::{DesktopAgent, DesktopAgentStep, DesktopAgentUsage};
 
     use super::agent_usage_lines;
+
+    #[gpui::test]
+    fn half_pages_stay_in_the_clicked_agents_pane(cx: &mut TestAppContext) {
+        use gpui_kit::component::h_flex;
+        use gpui_kit::*;
+
+        #[derive(Default)]
+        struct Pair {
+            panes: [(std::cell::OnceCell<FocusHandle>, ScrollHandle); 2],
+        }
+
+        impl Render for Pair {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                h_flex().children(self.panes.iter().enumerate().map(|(i, (focus, scroll))| {
+                    let pane = div()
+                        .id(("pane", i))
+                        .debug_selector(move || format!("scroll-pane-{i}"))
+                        .size(px(100.))
+                        .child(div().h(px(400.)));
+                    super::agents_pane(pane, focus, scroll, cx)
+                }))
+            }
+        }
+
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::app::bind_app_shortcuts(cx);
+        });
+        let (pair, cx) = cx.add_window_view(|_, _| Pair::default());
+        cx.run_until_parked();
+        let offsets = |cx: &VisualTestContext| {
+            pair.read_with(cx, |pair, _| {
+                [pair.panes[0].1.offset().y, pair.panes[1].1.offset().y]
+            })
+        };
+        let left = cx.debug_bounds("scroll-pane-0").unwrap();
+        let right = cx.debug_bounds("scroll-pane-1").unwrap();
+        cx.simulate_click(left.center(), Modifiers::none());
+        cx.update(|window, cx| {
+            let (focus, scroll) = &pair.read(cx).panes[0];
+            assert!(focus.get().unwrap().is_focused(window));
+            assert!(scroll.max_offset().y >= px(50.));
+        });
+        cx.simulate_keystrokes("alt-shift-j");
+        cx.run_until_parked();
+        assert_eq!(offsets(cx), [px(-50.), px(0.)]);
+        cx.simulate_click(right.center(), Modifiers::none());
+        cx.simulate_keystrokes("alt-shift-j");
+        cx.run_until_parked();
+        assert_eq!(offsets(cx), [px(-50.), px(-50.)]);
+    }
 
     fn agent(model: Option<&str>, usage: DesktopAgentUsage) -> DesktopAgent {
         DesktopAgent {

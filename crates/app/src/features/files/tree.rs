@@ -765,8 +765,22 @@ impl FileTreeView {
     }
 
     pub fn select_sidebar_tool(&mut self, git: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_sidebar_tool(git, window, cx);
+        self.focus_active_list(window, cx);
+    }
+
+    /// Restoring a layout must not move focus into a possibly hidden sidebar.
+    pub fn restore_sidebar_tool(&mut self, git: bool, window: &mut Window, cx: &mut Context<Self>) {
         let tab = if git { self.last_git_tab } else { Tab::Files };
         self.set_tab(tab, window, cx);
+    }
+
+    fn focus_active_list(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.tab {
+            Tab::Files if self.editing.is_none() => self.focus.focus(window, cx),
+            Tab::Changes => self.changes.focus_handle(cx).focus(window, cx),
+            _ => {}
+        }
     }
 
     fn set_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
@@ -788,15 +802,13 @@ impl FileTreeView {
     /// Show the Files tab and focus it.
     pub fn focus_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(Tab::Files, window, cx);
-        self.focus.focus(window, cx);
+        self.focus_active_list(window, cx);
     }
 
     /// Show the Changes tab and focus its list.
     pub fn focus_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(Tab::Changes, window, cx);
-        self.changes.update(cx, |changes, cx| {
-            changes.focus_handle(cx).focus(window, cx);
-        });
+        self.focus_active_list(window, cx);
     }
 
     fn refresh_git(&mut self, cx: &mut Context<Self>) {
@@ -2007,11 +2019,15 @@ impl FileTreeView {
             // Not while a name field is open: its keys are its own.
             .when(self.editing.is_none(), |d| {
                 let ctx = if crate::shared::vim_keys::enabled(cx) {
-                    "FileTree vim"
+                    "FileTree vim GentleScroll"
                 } else {
-                    "FileTree"
+                    "FileTree GentleScroll"
                 };
-                d.key_context(ctx)
+                crate::shared::keyboard_scroll::surface(
+                    d.key_context(ctx),
+                    &self.scroll.0.borrow().base_handle,
+                    cx,
+                )
             })
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::open_to_side))
@@ -2312,7 +2328,10 @@ impl FileTreeView {
         let active = self.tab == tab;
         let label = language::text(cx, label_key);
         ui::sidebar_section_tab(icon, label, count, active)
-            .on_click(cx.listener(move |this, _, window, cx| this.set_tab(tab, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.set_tab(tab, window, cx);
+                this.focus_active_list(window, cx);
+            }))
             .test_support()
     }
 }
@@ -2756,6 +2775,48 @@ mod show_ignored_tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[gpui::test]
+    fn half_page_keeps_the_selected_file(cx: &mut gpui_kit::TestAppContext) {
+        let dir = Scratch::new();
+        for ix in 0..150 {
+            std::fs::write(dir.0.join(format!("{ix}.txt")), "").unwrap();
+        }
+        cx.update(|cx| {
+            super::super::keyboard_scroll_tests::init(cx);
+            cx.set_global(super::ShowIgnored {
+                value: false,
+                path: None,
+            });
+        });
+        let (tree, cx) =
+            cx.add_window_view(|window, cx| super::FileTreeView::new(dir.0.clone(), window, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| tree.update(cx, |tree, cx| tree.focus_files(window, cx)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            tree.update(cx, |tree, cx| tree.select_sidebar_tool(true, window, cx))
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            use gpui_kit::Focusable as _;
+            assert!(tree.read(cx).changes.focus_handle(cx).is_focused(window));
+            tree.update(cx, |tree, cx| tree.select_sidebar_tool(false, window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| assert!(tree.read(cx).focus.is_focused(window)));
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        let (scroll, selected) = tree.read_with(cx, |tree, _| {
+            (tree.scroll.clone(), tree.selected.clone().unwrap())
+        });
+        super::super::keyboard_scroll_tests::half_page(&scroll, cx);
+        cx.update(|window, cx| {
+            let tree = tree.read(cx);
+            assert!(tree.focus.is_focused(window));
+            assert_eq!(tree.selected.as_ref(), Some(&selected));
+        });
     }
 
     #[gpui::test]

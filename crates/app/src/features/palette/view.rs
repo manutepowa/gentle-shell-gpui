@@ -403,7 +403,12 @@ impl Render for PaletteView {
                 "palette.footer.close"
             },
         );
-        let panel = v_flex()
+        let panel = crate::shared::keyboard_scroll::surface(
+            v_flex().key_context("GentleScroll"),
+            &self.scroll,
+            cx,
+        );
+        let panel = panel
             .id("palette")
             .w(rems(680. / 16.))
             .h(rems(560. / 16.))

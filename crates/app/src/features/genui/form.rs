@@ -543,7 +543,7 @@ impl PanelView {
                             })
                             .small()
                             .text_color(if on {
-                                ui::accent()
+                                ui::accent_icon()
                             } else {
                                 ui::faint()
                             }),
@@ -616,7 +616,9 @@ impl PanelView {
                             })
                             .when(multiple && on, |d| {
                                 d.child(
-                                    Icon::new(IconName::Check).xsmall().text_color(ui::accent()),
+                                    Icon::new(IconName::Check)
+                                        .xsmall()
+                                        .text_color(ui::accent_icon_tinted()),
                                 )
                             })
                             .child(

@@ -109,7 +109,7 @@ impl SessionView {
                             .child(
                                 Icon::new(effort_icon(&current))
                                     .small()
-                                    .text_color(ui::petal()),
+                                    .text_color(ui::accent_icon()),
                             )
                             .child(ui::section_label(language::text(
                                 cx,

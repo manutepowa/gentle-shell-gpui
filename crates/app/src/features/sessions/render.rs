@@ -199,7 +199,7 @@ impl SessionsView {
                     .border_1()
                     .border_color(ui::border_strong())
                     .when(opening, |d| {
-                        d.child(Spinner::new().small().color(ui::accent()))
+                        d.child(Spinner::new().small().color(ui::accent_icon()))
                     })
                     .when(!opening, |d| {
                         d.child(
@@ -210,7 +210,7 @@ impl SessionsView {
                             })
                             .small()
                             .text_color(if current {
-                                ui::accent()
+                                ui::accent_icon()
                             } else {
                                 ui::muted()
                             }),
@@ -365,7 +365,7 @@ impl SessionsView {
                     .gap_2()
                     .text_sm()
                     .text_color(ui::muted())
-                    .child(Spinner::new().small().color(ui::accent()))
+                    .child(Spinner::new().small().color(ui::accent_icon()))
                     .child(language::text(cx, "sessions.loading"))
                     .into_any_element();
             }

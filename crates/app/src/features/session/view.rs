@@ -62,6 +62,8 @@ use live::{ConfirmedSkill, Relay, Span, TICK, label_stamp, ticker_needed, track}
 pub(super) use live::{Live, RateLimit};
 pub(super) use path_menu::PathMenu;
 pub(super) use paths::{PathLookup, ToolPath};
+#[cfg(test)]
+pub(super) use transcript_list::APPEAR_WINDOW;
 pub(super) use transcript_list::TranscriptList;
 use transcript_list::{GroupRow, HeaderKey, Prepared, Row, Tail};
 
@@ -1197,7 +1199,7 @@ impl SessionView {
                                 .child(
                                     Icon::new(IconName::KeyRound)
                                         .small()
-                                        .text_color(ui::accent()),
+                                        .text_color(ui::accent_icon_tinted()),
                                 ),
                         )
                         .child(
@@ -1288,7 +1290,7 @@ impl SessionView {
                                 .gap_2()
                                 .text_size(rems(13. / 16.))
                                 .text_color(ui::muted())
-                                .child(ui::spinner(Size::Small, ui::accent()))
+                                .child(ui::spinner(Size::Small, ui::accent_icon()))
                                 .child(ui::shimmer(label.clone(), ui::muted(), ui::fg()))
                                 .into_any_element()
                         }))
@@ -3589,7 +3591,7 @@ fn step_tone(icon: IconName) -> Hsla {
         IconName::FileText | IconName::Search | IconName::Folder => ui::info(),
         IconName::FilePen => ui::teal(),
         IconName::Users => ui::purple(),
-        IconName::Globe => ui::accent(),
+        IconName::Globe => ui::accent_icon(),
         _ => ui::muted(),
     }
 }

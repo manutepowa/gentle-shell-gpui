@@ -507,7 +507,7 @@ impl DevicePanel {
                         if booting {
                             ui::champagne()
                         } else if active {
-                            ui::petal()
+                            ui::accent_icon()
                         } else {
                             ui::faint()
                         },
@@ -673,7 +673,7 @@ impl DevicePanel {
                     .hover(|s| s.bg(ui::surface_hover()))
                     .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| this.open(open.clone(), cx)))
-                    .child(platform_icon(device.platform, ui::petal()))
+                    .child(platform_icon(device.platform, ui::accent_icon()))
                     .child(
                         v_flex()
                             .flex_1()
@@ -750,7 +750,7 @@ impl DevicePanel {
                 .gap_2()
                 .text_sm()
                 .text_color(ui::muted())
-                .child(Spinner::new().small().color(ui::accent()))
+                .child(Spinner::new().small().color(ui::accent_icon()))
                 .child(text)
                 .into_any_element()
         };
@@ -935,7 +935,7 @@ impl HubNote {
             Self::Starting => h_flex()
                 .p_3()
                 .gap_2()
-                .child(Spinner::new().xsmall().color(ui::accent()))
+                .child(Spinner::new().xsmall().color(ui::accent_icon()))
                 .child(text(language::text(cx, "devices.hub.starting")))
                 .into_any_element(),
             Self::Off => v_flex()

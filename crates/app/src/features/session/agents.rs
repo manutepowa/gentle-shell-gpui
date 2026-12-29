@@ -1,7 +1,7 @@
 //! The Agents panel: Gentle Agents subagents for this session, Tern-style.
 
 use crate::shared::button::ActionButton;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -340,8 +340,6 @@ pub struct AgentsPanel {
     pub filter: AgentsFilter,
     pub selected: Option<String>,
     selected_job: Option<String>,
-    focus: Option<FocusHandle>,
-    list_scroll: ScrollHandle,
     /// The helper read from outside its tab ([`SessionView::read_subagent`]).
     pub(super) read_outside: Option<String>,
     /// What tells apart the helpers of the conversation it is of.
@@ -353,6 +351,23 @@ pub struct AgentsPanel {
     pub(crate) follow: Follow,
     /// The detail pane's scroll.
     pub(crate) detail_scroll: ScrollHandle,
+    list_scroll: ScrollHandle,
+    rendered_tab: Option<AgentsTab>,
+    panel_focus: OnceCell<FocusHandle>,
+    left_focus: OnceCell<FocusHandle>,
+    detail_focus: OnceCell<FocusHandle>,
+}
+
+/// The two columns scroll independently and keep their focus across redraws.
+fn agents_pane<T: 'static>(
+    pane: Stateful<Div>,
+    focus: &OnceCell<FocusHandle>,
+    scroll: &ScrollHandle,
+    cx: &mut Context<T>,
+) -> Stateful<Div> {
+    pane.track_focus(focus.get_or_init(|| cx.focus_handle()))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
 }
 
 /// The rendered Markdown of the thread the Activity tab shows: one state
@@ -1032,7 +1047,7 @@ impl SessionView {
 
     pub(super) fn close_agents(&mut self, cx: &mut Context<Self>) {
         self.agents_panel.open = false;
-        self.agents_panel.focus = None;
+        self.agents_panel.rendered_tab = None;
         self.agents_panel.selected_job = None;
         if !self.agents_dock.open {
             self._agents_ticker = Task::ready(());
@@ -1213,13 +1228,13 @@ impl SessionView {
             return None;
         }
         session.update(cx, |session, cx| {
-            // The modal is a sibling of the session, not a child of the composer.
-            let focus = session
-                .agents_panel
-                .focus
-                .get_or_insert_with(|| cx.focus_handle());
-            if !focus.contains_focused(window, cx) {
-                window.focus(focus, cx);
+            // Only claim the list on entry or a tab transition. In particular,
+            // activity updates must not steal focus from the detail column.
+            let panel = &mut session.agents_panel;
+            let changed = panel.rendered_tab.replace(panel.tab) != Some(panel.tab);
+            let root = panel.panel_focus.get_or_init(|| cx.focus_handle());
+            if changed || root.is_focused(window) || !root.contains_focused(window, cx) {
+                window.focus(panel.left_focus.get_or_init(|| cx.focus_handle()), cx);
             }
             session.render_agents_panel(cx)
         })
@@ -1476,6 +1491,7 @@ impl SessionView {
             )
             .child(
                 ActionButton::new("agents-close")
+                    .debug_selector(|| "agents-close".into())
                     .aria_label(language::text(cx, "session.agents.close"))
                     .ghost()
                     .xsmall()
@@ -1499,21 +1515,29 @@ impl SessionView {
         .self_start();
 
         let no_subagents = || empty_state(IconName::Bot, no_subagents_text.clone());
-        let left_body = match tab {
-            AgentsTab::Agents if helpers.is_empty() => no_subagents(),
+        let list = match tab {
+            AgentsTab::Agents if helpers.is_empty() => self.agents_list().child(no_subagents()),
             AgentsTab::Agents => {
                 self.render_agents_table(&visible, selected.as_ref().map(Helper::id), now, cx)
             }
-            AgentsTab::Activity => match selected {
-                Some(helper) => {
-                    // New output of the helper keeps the window's view at
-                    // the thread's end, however long it runs (issue #622).
-                    self.agents_panel.follow.follow();
-                    self.render_helper_activity(helper, cx)
-                }
-                None => no_subagents(),
-            },
-            AgentsTab::Jobs if jobs.is_empty() => empty_state(IconName::Activity, no_jobs_text),
+            AgentsTab::Activity => {
+                div()
+                    .id("agents-left")
+                    .flex_1()
+                    .min_h_0()
+                    .child(match selected {
+                        Some(helper) => {
+                            // New output of the helper keeps the window's view at
+                            // the thread's end, however long it runs (issue #622).
+                            self.agents_panel.follow.follow();
+                            self.render_helper_activity(helper, cx)
+                        }
+                        None => no_subagents(),
+                    })
+            }
+            AgentsTab::Jobs if jobs.is_empty() => self
+                .agents_list()
+                .child(empty_state(IconName::Activity, no_jobs_text)),
             AgentsTab::Jobs => {
                 let (cancel, view) = (self.desktop.cancel_job_supported(), cx.entity().downgrade());
                 let cursor = self.job_cursor(&jobs);
@@ -1528,11 +1552,17 @@ impl SessionView {
                             .when(index == cursor, |d| d.bg(ui::raised()))
                             .child(job_row(job, cancel, tail, &view, cx))
                     }))
-                    .vertical_scrollbar(&self.agents_panel.list_scroll)
-                    .into_any_element()
             }
         };
 
+        // Keep the thread's auto-follow independent of the agents/jobs list.
+        let scroll = if tab == AgentsTab::Activity {
+            &self.agents_panel.follow.scroll
+        } else {
+            &self.agents_panel.list_scroll
+        };
+        let list = list.debug_selector(|| "agents-left".into());
+        let list = agents_pane(list, &self.agents_panel.left_focus, scroll, cx);
         let left = v_flex()
             .flex_1()
             .min_w_0()
@@ -1540,21 +1570,7 @@ impl SessionView {
             .p_3()
             .gap_3()
             .child(tabs)
-            .child(if tab == AgentsTab::Activity {
-                // The thread's auto-follow needs the scroll it can pin: an
-                // area that keeps one, as `ui` spells it (issue #622).
-                div()
-                    .id("agents-left")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.agents_panel.follow.scroll)
-                    .child(left_body)
-                    .vertical_scrollbar(&self.agents_panel.follow.scroll)
-                    .into_any_element()
-            } else {
-                left_body
-            });
+            .child(list.vertical_scrollbar(scroll));
 
         let right = v_flex()
             .id("agents-detail")
@@ -1571,10 +1587,14 @@ impl SessionView {
             // The pane scrolls itself: `scroll_y` would wrap it in an area
             // whose content shrinks to its own width, leaving the cards in a
             // strip of the pane (issue #1485).
-            .overflow_y_scroll()
-            .track_scroll(&self.agents_panel.detail_scroll)
-            .vertical_scrollbar(&self.agents_panel.detail_scroll)
             .children(selected.map(|helper| self.render_agent_detail(&helper, now, cx)));
+        let right = agents_pane(
+            right,
+            &self.agents_panel.detail_focus,
+            &self.agents_panel.detail_scroll,
+            cx,
+        )
+        .vertical_scrollbar(&self.agents_panel.detail_scroll);
 
         let stop_text = language::text(cx, "session.agents.stop");
         let stop_tip = language::text(cx, "session.agents.stop.tooltip");
@@ -1648,6 +1668,7 @@ impl SessionView {
             .child(div().flex_1())
             .child(
                 ActionButton::new("agents-footer-close")
+                    .debug_selector(|| "agents-footer-close".into())
                     .small()
                     .label(close_text)
                     .on_click(cx.listener(|this, _, window, cx| this.dismiss_agents(window, cx))),
@@ -1675,11 +1696,15 @@ impl SessionView {
             });
 
         let (backdrop, panel) = ui::workspace_screen(None);
+        let focus = self
+            .agents_panel
+            .panel_focus
+            .get_or_init(|| cx.focus_handle());
         Some(
             backdrop
                 .id("agents-overlay")
                 .key_context("GentleSession agents_panel")
-                .track_focus(self.agents_panel.focus.as_ref()?)
+                .track_focus(focus)
                 .on_action(cx.listener(Self::toggle_agents))
                 .on_action(cx.listener(Self::open_jobs))
                 .on_action(cx.listener(Self::abort))
@@ -1779,13 +1804,7 @@ impl SessionView {
     }
 
     fn agents_list(&self) -> Stateful<Div> {
-        v_flex()
-            .id("agents-left")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.agents_panel.list_scroll)
-            .gap_0p5()
+        v_flex().id("agents-left").flex_1().min_h_0().gap_0p5()
     }
 
     fn render_agents_table(
@@ -1794,7 +1813,7 @@ impl SessionView {
         selected: Option<&str>,
         now: u64,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let column = |w: f32, text: String| {
             div()
                 .w(rems(w / 16.))
@@ -1958,11 +1977,7 @@ impl SessionView {
                 );
             ui::appear(("agent-row-in", ix), div().child(row.test_support()))
         });
-        self.agents_list()
-            .child(head)
-            .children(rows)
-            .vertical_scrollbar(&self.agents_panel.list_scroll)
-            .into_any_element()
+        self.agents_list().child(head).children(rows)
     }
 
     fn render_agent_detail(&self, helper: &Helper, now: u64, cx: &App) -> AnyElement {

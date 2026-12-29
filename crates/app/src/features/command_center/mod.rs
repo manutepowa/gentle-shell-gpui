@@ -11,6 +11,7 @@
 mod attach;
 mod map;
 mod motion;
+mod notice;
 mod traffic;
 mod view;
 mod voice;
@@ -23,6 +24,7 @@ use std::time::{Duration, Instant};
 use gentle_core::command_center::{
     ForYou, OWN_WORDS, Said as What, SessionEntry, SessionState, Site, Traffic, one_line, own_words,
 };
+use gentle_core::notices::Seen;
 use gentle_core::remote_machines::THIS_MACHINE;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::text::TextViewState;
@@ -44,6 +46,7 @@ use crate::shared::language;
 use attach::{can_be_saved, image_name, restored};
 use map::Map;
 use motion::{Turn, Unfolding};
+use notice::NoticeText;
 use voice::{Destination, Dictation};
 
 pub use view::{NEW_MENU, PROFILE_MENU, TARGET_MENU, needs_you_text};
@@ -79,6 +82,9 @@ pub enum CommandCenterEvent {
     /// message, which [`CommandCenter::send_opened`] sends. With none, it is
     /// only loaded ([`CommandCenter::load_opened`]).
     OpenBehind(SessionKey, Option<Message>),
+    /// The same of each session [`CommandCenter::to_load`] gives, for
+    /// [`CommandCenter::load_all`].
+    LoadAll,
     /// Open the panel of the workspaces over this screen.
     Workspaces,
     /// What is written and not sent, or who it is for, changed: it is to be
@@ -175,6 +181,16 @@ pub struct CommandCenter {
     all_about: bool,
     /// The panel shows every task of a long list.
     all_tasks: bool,
+    all_resources: bool,
+    /// And every open session that got nothing of its notice.
+    all_missed: bool,
+    /// The texts of that notice, by whose each one is.
+    notice_texts: HashMap<String, NoticeText>,
+    /// Which one it is.
+    notice_read: Option<Seen>,
+    /// What the user saw of the last notice of each session, by choosing it,
+    /// while the app is open.
+    seen_notices: HashMap<SessionKey, Seen>,
     /// And every subagent; the ones past the first take this height, px at
     /// 100 %, once their list unfolds.
     all_subagents: bool,
@@ -186,8 +202,9 @@ pub struct CommandCenter {
     /// The options of a question that have a number.
     option_focus: [FocusHandle; KEYS],
     /// The parts of the panel that hold its buttons ([`Part`]).
-    part_focus: [FocusHandle; 4],
-    /// The rows of the subagents listed, by their id.
+    part_focus: [FocusHandle; 5],
+    /// The rows of the subagents listed, by their id, of the resources, by
+    /// where they are, and what the notice has.
     agent_focus: HashMap<String, FocusHandle>,
     /// What has the keyboard, once it was brought in sight.
     in_sight: Rc<RefCell<Option<FocusHandle>>>,
@@ -207,6 +224,12 @@ pub struct CommandCenter {
     /// What the sessions, their subagents and the user tell each other, by
     /// the milliseconds since `began`.
     traffic: Traffic<SessionKey>,
+    /// Whether what it says was last in the panel, the note of the panel under
+    /// the pointer, and where the first one goes there, px at 100 % from the
+    /// top of what the panel says.
+    noted_beside: bool,
+    noted_on: Option<u64>,
+    noted_at: Rc<Cell<f32>>,
     began: Instant,
     /// Whether the screen shows.
     shows: bool,
@@ -313,6 +336,8 @@ enum Part {
     /// What ends a list of several.
     Ends,
     Actions,
+    /// What folds the subagents away, over them.
+    Fold,
     Subagents,
 }
 
@@ -503,6 +528,11 @@ impl CommandCenter {
             all_said: false,
             all_about: false,
             all_tasks: false,
+            all_resources: false,
+            all_missed: false,
+            notice_texts: HashMap::new(),
+            notice_read: None,
+            seen_notices: HashMap::new(),
             all_subagents: false,
             unfolding: None,
             rest_tall: Rc::default(),
@@ -522,6 +552,9 @@ impl CommandCenter {
             size: Rc::default(),
             map: Map::new(window, cx),
             traffic: Traffic::default(),
+            noted_beside: false,
+            noted_on: None,
+            noted_at: Rc::default(),
             began: cx.background_executor().now(),
             shows: false,
             lighting: None,
@@ -1247,6 +1280,28 @@ impl CommandCenter {
         }
     }
 
+    /// What the session `key` holds of its conversation: nothing without a tab.
+    fn loaded(&self, key: &SessionKey, cx: &App) -> Loaded {
+        let agent = self.agent(key);
+        agent.map_or(Loaded::No, |agent| agent.read(cx).loaded(cx))
+    }
+
+    /// Whether the session `key` can't be loaded: its machine is out of reach.
+    fn cannot_load(&self, key: &SessionKey, cx: &App) -> bool {
+        match self.agent(key) {
+            Some(agent) => agent.read(cx).cannot_load(cx),
+            None => self.unreached(key, cx),
+        }
+    }
+
+    /// Every session left to load, folded or not, whatever the search finds.
+    pub fn to_load(&self, cx: &App) -> Vec<SessionKey> {
+        let keys = self.sessions.iter().map(|entry| &entry.key);
+        let left =
+            |key: &&SessionKey| self.loaded(key, cx) == Loaded::No && !self.cannot_load(key, cx);
+        keys.filter(left).cloned().collect()
+    }
+
     /// Whether the user's words for the list `id` of `talk` are on their way.
     fn passing(&self, talk: &Talk, id: &str) -> bool {
         let mut own_words = self.own_words.iter();
@@ -1362,6 +1417,9 @@ impl CommandCenter {
         self.all_said = false;
         self.all_about = false;
         self.all_tasks = false;
+        self.all_resources = false;
+        self.all_missed = false;
+        self.notice_texts.clear();
         self.reveal_chosen(cx);
         self.read_agent(true, cx);
         self.turn(was, cx);
@@ -1736,15 +1794,35 @@ impl CommandCenter {
         self.loads(window);
         match self.target().and_then(|talk| self.agent(&talk.key)) {
             Some(agent) => agent.update(cx, |agent, cx| agent.load(window, cx)),
-            None => {
-                let why = match self.workspaces.is_empty() {
-                    true => "command_center.not_loaded.no_workspace",
-                    false => "command_center.not_loaded.no_tab",
-                };
-                self.note = Some(Note::refused(language::text(cx, why)));
+            None => self.not_loaded(cx),
+        }
+        cx.notify();
+    }
+
+    /// The sessions left to load that could have a tab have it now: bring the
+    /// conversation of each one. Who is chosen stays.
+    pub fn load_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.note = None;
+        let left = self.to_load(cx);
+        if self.target().is_some_and(|talk| left.contains(&talk.key)) {
+            self.loads(window);
+        }
+        for key in left {
+            match self.agent(&key) {
+                Some(agent) => agent.update(cx, |agent, cx| agent.load(window, cx)),
+                None => self.not_loaded(cx),
             }
         }
         cx.notify();
+    }
+
+    /// Say why a session has no tab to load in.
+    fn not_loaded(&mut self, cx: &App) {
+        let why = match self.workspaces.is_empty() {
+            true => "command_center.not_loaded.no_workspace",
+            false => "command_center.not_loaded.no_tab",
+        };
+        self.note = Some(Note::refused(language::text(cx, why)));
     }
 
     /// Send `message` to `to`, whose session is `agent`'s.

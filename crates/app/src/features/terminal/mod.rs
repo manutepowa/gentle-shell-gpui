@@ -2686,7 +2686,13 @@ fn build_frame(
     let columns = rows.first().map_or(0, |cells| cells.inner.len());
     let hidden = vec![vec![false; columns]; rows.len()];
     let mut bg_run: Option<(usize, usize, usize, Hsla)> = None; // row, start col, end col, color
-    let icon_font = ICON_FONT.get().and_then(Option::as_ref);
+    // Only the automatic fallback is cached; the selected family can change live.
+    let selected = ui::terminal_mono();
+    let icon_font = if selected.to_ascii_lowercase().ends_with("nerd font mono") {
+        Some(&selected)
+    } else {
+        ICON_FONT.get().and_then(Option::as_ref)
+    };
     let mut batch: Option<Batch> = None;
     let cell_origin = |row: usize, col: usize| {
         origin + gpui_kit::point(cell.width * col as f32, cell.height * row as f32)

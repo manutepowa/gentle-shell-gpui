@@ -419,7 +419,14 @@ impl Workspace {
             self.ensure_sidebar_agents(window, cx);
         } else if let Some(tree) = self.sidebar.clone() {
             tree.update(cx, |tree, cx| {
-                tree.select_sidebar_tool(tool == LayoutTool::Git, window, cx);
+                let git = tool == LayoutTool::Git;
+                if self.sidebar_visible {
+                    tree.select_sidebar_tool(git, window, cx);
+                } else {
+                    // Revealing the dock with the mouse keeps the active pane's
+                    // keyboard. Explicit focus commands choose their own target.
+                    tree.restore_sidebar_tool(git, window, cx);
+                }
             });
         }
         if self.sidebar_visible {

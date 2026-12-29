@@ -179,6 +179,11 @@ impl SessionsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::empty(cwd, current_session_file, session, window, cx);
+        // The workspace focuses the overlay after construction.
+        let filter = this.filter.clone();
+        window.defer(cx, move |window, cx| {
+            filter.update(cx, |input, cx| input.focus(window, cx));
+        });
         this.open_tabs = open_tabs;
         this.source = this.decide(cx);
         this.reload(cx);
@@ -199,12 +204,33 @@ impl SessionsView {
             &filter,
             window,
             |this: &mut Self, _, event: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    this.open_first(cx);
+                match event {
+                    InputEvent::Change => this.reset_selection(),
+                    InputEvent::PressEnter { .. } => this.open_selected(cx),
+                    _ => {}
                 }
                 cx.notify();
             },
         )];
+        // Keep typing in the filter; intercept arrows before the text editor.
+        let weak = cx.entity().downgrade();
+        let focus = filter.focus_handle(cx);
+        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if key.modifiers.modified() || !focus.is_focused(window) {
+                return;
+            }
+            match key.key.as_str() {
+                side @ ("up" | "down") => {
+                    let _ = weak.update(cx, |this, cx| this.move_selection(side == "down", cx));
+                }
+                "escape" => {
+                    let _ = weak.update(cx, |_, cx| cx.emit(SessionsEvent::Close));
+                }
+                _ => return,
+            }
+            cx.stop_propagation();
+        }));
         if let Some(session) = &session {
             subscriptions.push(cx.observe(session, |this, _, cx| this.session_changed(cx)));
         }
@@ -226,6 +252,8 @@ impl SessionsView {
             error: None,
             loading: false,
             filter,
+            cursor: 0,
+            scroll: ScrollHandle::default(),
             open_tabs: Vec::new(),
             renaming: None,
             _load: Task::ready(()),
@@ -249,6 +277,7 @@ impl SessionsView {
     }
 
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.reset_selection();
         self.error = None;
         if self.source == Source::Unserved {
             // The tab may be back, or its Shell updated, since it said no.
@@ -507,9 +536,32 @@ impl SessionsView {
         }
     }
 
-    /// What Enter in the filter does: open the first visible match.
-    pub(super) fn open_first(&mut self, cx: &mut Context<Self>) {
-        if let Some(target) = self.visible(cx).first().map(|row| row.target()) {
+    fn reset_selection(&mut self) {
+        self.cursor = 0;
+        self.scroll.scroll_to_item(0);
+    }
+
+    pub(super) fn selection(&self, matches: usize) -> usize {
+        if self.cursor < matches {
+            self.cursor
+        } else {
+            0
+        }
+    }
+
+    fn move_selection(&mut self, down: bool, cx: &mut Context<Self>) {
+        let len = self.visible(cx).len().min(super::MAX_ROWS);
+        if len > 0 {
+            self.cursor = gentle_core::list_nav::cycle(self.selection(len), len, down);
+            // The section heading is the first child of the scroller.
+            self.scroll.scroll_to_item(self.cursor + 1);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn open_selected(&mut self, cx: &mut Context<Self>) {
+        let rows = self.visible(cx);
+        if let Some(target) = rows.get(self.selection(rows.len())).map(|row| row.target()) {
             self.open_target(&target, cx);
         }
     }

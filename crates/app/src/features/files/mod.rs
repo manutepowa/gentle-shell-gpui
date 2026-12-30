@@ -85,7 +85,7 @@ impl Render for FileDrag {
                     IconName::File
                 })
                 .small()
-                .text_color(ui::petal()),
+                .text_color(ui::accent_icon()),
             )
             .child(self.name.clone())
     }
@@ -132,7 +132,7 @@ pub(crate) fn file_icon(name: &str) -> (IconName, Hsla) {
         }
         (_, "md" | "mdx" | "txt" | "rst") => (IconName::FileText, ui::muted()),
         (_, "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "ico" | "bmp") => {
-            (IconName::Image, ui::petal())
+            (IconName::Image, ui::accent_icon())
         }
         _ => (IconName::File, ui::muted()),
     }

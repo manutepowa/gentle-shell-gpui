@@ -77,6 +77,8 @@ mod sidebar_motion;
 pub mod sidebars;
 mod spaces;
 mod stages;
+#[cfg(target_os = "linux")]
+mod system_status;
 pub(crate) mod tab_order;
 mod tab_panel;
 mod tabs;
@@ -716,6 +718,10 @@ pub struct Workspace {
     /// Re-reads every pane's title and busy state once a second (non-agent
     /// views can't be observed through `AnyView`), redrawing only on change.
     _title_poll: Task<()>,
+    #[cfg(target_os = "linux")]
+    system_status: Entity<system_status::SystemStatus>,
+    #[cfg(target_os = "linux")]
+    status_inline: bool,
     _lifecycle: Vec<Subscription>,
     /// The bell's notification center, shared by every tab.
     notices: Entity<Notices>,
@@ -1046,6 +1052,10 @@ impl Workspace {
             shell_check: Default::default(),
             right_sidebar_focus: cx.focus_handle(),
             _surge_end: None,
+            #[cfg(target_os = "linux")]
+            system_status: cx.new(system_status::SystemStatus::new),
+            #[cfg(target_os = "linux")]
+            status_inline: false,
             _title_poll: cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(1)).await;

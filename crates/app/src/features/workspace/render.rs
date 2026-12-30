@@ -760,6 +760,12 @@ impl Render for Workspace {
                                                 .bg(ui::border()),
                                         )
                                         .child(self.render_tabs(cx))
+                                    })
+                                    .map(|strip| {
+                                        #[cfg(target_os = "linux")]
+                                        let strip =
+                                            self.with_system_status(strip, horizontal_tabs, cx);
+                                        strip
                                     }),
                             )
                             .child(
@@ -941,6 +947,19 @@ impl Render for Workspace {
                             }),
                     ),
             )
+            .map(|root| {
+                #[cfg(target_os = "linux")]
+                let root = root.when(!self.status_inline, |root| {
+                    root.child(
+                        div()
+                            .flex_none()
+                            .px_3()
+                            .pb_1()
+                            .child(self.system_status.clone()),
+                    )
+                });
+                root
+            })
             .child(
                 h_flex()
                     .flex_1()

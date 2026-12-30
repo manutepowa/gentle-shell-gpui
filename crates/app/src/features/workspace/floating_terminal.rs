@@ -1,4 +1,4 @@
-//! One local terminal per window. Visibility and PTY lifetime are separate:
+//! One local terminal per workspace. Visibility and PTY lifetime are separate:
 //! the workspace retains the view while it isn't mounted in the render tree.
 
 use super::*;
@@ -13,9 +13,22 @@ pub(super) struct FloatingTerminal {
 }
 
 impl Workspace {
+    pub(super) fn floating_terminal(&self) -> Option<&FloatingTerminal> {
+        match self.space() {
+            Some(space) => space.floating_terminal.as_ref(),
+            None => self.floating_terminal.as_ref(),
+        }
+    }
+
+    pub(super) fn terminal_slot(&mut self, index: usize) -> &mut Option<FloatingTerminal> {
+        match self.spaces.get_mut(index) {
+            Some(space) => &mut space.floating_terminal,
+            None => &mut self.floating_terminal,
+        }
+    }
+
     pub(crate) fn floating_terminal_visible(&self) -> bool {
-        self.floating_terminal
-            .as_ref()
+        self.floating_terminal()
             .is_some_and(|f| f.return_to.is_some())
     }
 
@@ -25,7 +38,7 @@ impl Workspace {
         window: &Window,
         cx: &App,
     ) -> Option<FocusHandle> {
-        let float = self.floating_terminal.as_ref()?;
+        let float = self.floating_terminal()?;
         let focus = float.view.focus_handle(cx);
         (float.return_to.is_some() && focus.is_focused(window)).then_some(focus)
     }
@@ -33,19 +46,24 @@ impl Workspace {
     /// A launcher is about to reveal and focus its destination. Drop only
     /// the presentation, without restoring stale focus or stopping the PTY.
     pub(crate) fn dismiss_floating_terminal(&mut self, cx: &mut Context<Self>) {
-        if let Some(float) = self.floating_terminal.as_mut()
+        self.dismiss_floating_terminal_at(self.current, cx);
+    }
+
+    pub(super) fn dismiss_floating_terminal_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        let slot = self.terminal_slot(index);
+        if let Some(float) = slot.as_mut()
             && float.return_to.take().is_some()
         {
             // A spawn error has no session to keep. Retry on the next open.
             if !float.view.read(cx).has_pty() {
-                self.floating_terminal = None;
+                *slot = None;
             }
             cx.notify();
         }
     }
 
     fn hide_floating_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(float) = &self.floating_terminal else {
+        let Some(float) = self.floating_terminal() else {
             return;
         };
         let Some(origin) = float.return_to.clone() else {
@@ -81,11 +99,28 @@ impl Workspace {
         self.cancel_leader(window, cx);
         self.sync_pane_mode(true, window, cx);
         self.sync_tab_list(false, window, cx);
-        if self.floating_terminal.is_none() {
+        if self.floating_terminal().is_none() {
             let cwd = self.active_cwd(cx);
             let view = cx.new(|cx| TerminalView::new_local(cwd, window, cx));
-            let subscription =
-                cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+            let subscription = cx.subscribe_in(&view, window, |this, source, event, window, cx| {
+                if !this
+                    .floating_terminal()
+                    .is_some_and(|float| float.view == source)
+                {
+                    // A hidden shell can exit while another workspace has focus.
+                    if matches!(event, TerminalEvent::Exited)
+                        && let Some(space) = this.spaces.iter_mut().find(|space| {
+                            space
+                                .floating_terminal
+                                .as_ref()
+                                .is_some_and(|float| float.view == source)
+                        })
+                    {
+                        space.floating_terminal = None;
+                    }
+                    return;
+                }
+                match event {
                     // The floating shell moves no pane's folder.
                     TerminalEvent::TitleChanged | TerminalEvent::ShellWrote => {}
                     TerminalEvent::OpenPath { path, line } => {
@@ -96,18 +131,20 @@ impl Workspace {
                     TerminalEvent::CloseRequested => this.hide_floating_terminal(window, cx),
                     TerminalEvent::Exited => {
                         this.hide_floating_terminal(window, cx);
-                        this.floating_terminal = None;
+                        *this.terminal_slot(this.current) = None;
                         cx.notify();
                     }
-                });
-            self.floating_terminal = Some(FloatingTerminal {
+                }
+            });
+            *self.terminal_slot(self.current) = Some(FloatingTerminal {
                 view,
                 return_to: None,
                 _subscription: subscription,
             });
         }
-        let float = self.floating_terminal.as_mut().unwrap();
-        float.return_to = Some(window.focused(cx).unwrap_or_else(|| self.focus.clone()));
+        let origin = window.focused(cx).unwrap_or_else(|| self.focus.clone());
+        let float = self.terminal_slot(self.current).as_mut().unwrap();
+        float.return_to = Some(origin);
         float.view.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
@@ -116,19 +153,15 @@ impl Workspace {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
-        let float = self
-            .floating_terminal
-            .as_ref()
-            .filter(|f| f.return_to.is_some())?;
+        let float = self.floating_terminal().filter(|f| f.return_to.is_some())?;
         let (backdrop, _) = ui::screen(None);
         Some(
-            backdrop.occlude().p_3().child(
+            backdrop.occlude().p_0().child(
                 div()
                     .debug_selector(|| "floating-terminal".into())
                     .relative()
-                    .w_full()
-                    .max_w(rems(44.))
-                    .h(relative(0.45))
+                    .w(relative(0.80))
+                    .h(relative(0.90))
                     .rounded_xl()
                     .border_1()
                     .border_color(crate::shared::panel_borders::edge(cx))
@@ -177,6 +210,37 @@ mod tests {
     use crate::features::workspace::view::tests::{isolated_with_shell, workspace_window};
     use crate::shared::pane::{PaneFactories, PaneItem, PaneKind};
 
+    #[gpui::test]
+    fn hidden_exit_leaves_the_visible_shell_alone(cx: &mut TestAppContext) {
+        if isolated_with_shell(
+            "features::workspace::floating_terminal::tests::hidden_exit_leaves_the_visible_shell_alone",
+            true,
+        ) {
+            return;
+        }
+        cx.executor().allow_parking();
+        let (ws, mut cx) = workspace_window(cx);
+        let (first, second) = cx.update(|window, cx| {
+            crate::app::bind_keys(cx);
+            ws.update(cx, |ws, cx| {
+                ws.on_toggle_floating_terminal(&ToggleFloatingTerminal, window, cx);
+                let first = ws.floating_terminal().unwrap().view.clone();
+                ws.switch_workspace(1, window, cx);
+                ws.on_toggle_floating_terminal(&ToggleFloatingTerminal, window, cx);
+                (first, ws.floating_terminal().unwrap().view.clone())
+            })
+        });
+        cx.update(|_, cx| first.update(cx, |_, cx| cx.emit(TerminalEvent::Exited)));
+        cx.update(|window, cx| {
+            ws.update(cx, |ws, cx| {
+                assert!(ws.floating_terminal_visible());
+                assert_eq!(ws.floating_terminal().unwrap().view, second);
+                ws.switch_workspace(0, window, cx);
+                assert!(ws.floating_terminal().is_none());
+            });
+        });
+    }
+
     /// S27: a file opened from the floating terminal is not covered by it,
     /// and the shell that named it keeps running.
     #[gpui::test]
@@ -213,7 +277,7 @@ mod tests {
             assert!(ws.read(cx).floating_terminal_visible());
         });
         cx.run_until_parked();
-        let shell = cx.update(|_, cx| ws.read(cx).floating_terminal.as_ref().unwrap().view.clone());
+        let shell = cx.update(|_, cx| ws.read(cx).floating_terminal().unwrap().view.clone());
         let opened = std::env::temp_dir().join("opened.rs");
         cx.update(|_, cx| {
             assert!(shell.read(cx).has_pty());
@@ -237,7 +301,7 @@ mod tests {
                 !workspace.floating_terminal_visible(),
                 "the opened file is under the floating terminal"
             );
-            assert_eq!(workspace.floating_terminal.as_ref().unwrap().view, shell);
+            assert_eq!(workspace.floating_terminal().unwrap().view, shell);
             assert!(shell.read(cx).has_pty(), "the shell was stopped");
         });
     }

@@ -489,6 +489,7 @@ fn next_space_id() -> u64 {
 
 /// One named workspace.
 struct Space {
+    floating_terminal: Option<floating_terminal::FloatingTerminal>,
     /// Stable while the app runs, across reorder and rename; not saved.
     id: u64,
     name: String,
@@ -509,6 +510,7 @@ struct Space {
 impl Space {
     fn new(name: String, root: PathBuf) -> Self {
         Self {
+            floating_terminal: None,
             id: next_space_id(),
             name,
             root,
@@ -652,6 +654,7 @@ pub struct Workspace {
         Subscription,
     )>,
     overlay: Option<(Overlay, Subscription)>,
+    /// Only used before the first workspace is created.
     floating_terminal: Option<floating_terminal::FloatingTerminal>,
     /// Agent panes last told their web views may show (see
     /// `sync_web_views`).
@@ -841,6 +844,7 @@ impl Workspace {
             .map(|w| {
                 restored.push((w.tabs, w.active_tab));
                 Space {
+                    floating_terminal: None,
                     id: next_space_id(),
                     name: w.name,
                     root: w.root,

@@ -20,13 +20,13 @@ impl Workspace {
     /// What quitting now would interrupt or lose, in every workspace.
     fn running_work(&self, cx: &App) -> Running {
         let mut running = Running::default();
-        if self
-            .floating_terminal
-            .as_ref()
-            .is_some_and(|float| float.view.read(cx).running_command())
-        {
-            running.terminals += 1;
-        }
+        running.terminals = self
+            .spaces
+            .iter()
+            .filter_map(|space| space.floating_terminal.as_ref())
+            .chain(self.floating_terminal.iter())
+            .filter(|float| float.view.read(cx).running_command())
+            .count();
         for (id, pane) in &self.panes {
             if pane
                 .item

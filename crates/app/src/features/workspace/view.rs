@@ -3408,10 +3408,12 @@ exec /bin/cat >/dev/null
         cx.update(|window, cx| {
             let _ = window.draw(cx);
         });
-        assert!(
-            cx.debug_bounds("floating-terminal").is_some(),
-            "toggle opens the PTY"
-        );
+        let modal = cx
+            .debug_bounds("floating-terminal")
+            .expect("toggle opens the PTY");
+        let viewport = cx.update(|window, _| window.viewport_size());
+        assert!((f32::from(modal.size.width - viewport.width * 0.8)).abs() <= 1.0);
+        assert!((f32::from(modal.size.height - viewport.height * 0.9)).abs() <= 1.0);
         let shell_focus = cx.update(|window, cx| window.focused(cx).unwrap());
         assert_ne!(shell_focus, origin);
         // Escape belongs to the shell. Submit that line separately so its
@@ -3632,9 +3634,10 @@ exec /bin/cat >/dev/null
         cx.update(|window, cx| {
             let _ = window.draw(cx);
             ws.update(cx, |ws, cx| {
+                ws.switch_workspace(1, window, cx);
                 assert!(
                     !ws.may_close(window, cx),
-                    "a hidden foreground job must warn"
+                    "a hidden foreground job in another workspace must warn"
                 )
             });
         });

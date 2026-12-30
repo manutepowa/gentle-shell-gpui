@@ -35,6 +35,39 @@ pub fn first_installed<'a>(candidates: &[&'a str], installed_names: &'a [String]
         .unwrap_or_default()
 }
 
+/// Prefer single-cell icons. Keep the system's spelling, and leave the
+/// terminal's normal font fallback alone if no Nerd Font is installed.
+pub fn terminal_icon_family(names: &[String]) -> Option<&str> {
+    names
+        .iter()
+        .filter_map(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower
+                .contains("nerd font")
+                .then_some((!lower.ends_with(" mono"), name.as_str()))
+        })
+        .min()
+        .map(|(_, name)| name)
+}
+
+/// Nerd Fonts' private-use blocks (including supplementary Material Design
+/// icons), not ordinary Unicode symbols, box drawing or arbitrary PUA text.
+pub fn is_terminal_icon(c: char) -> bool {
+    matches!(c as u32,
+        0xe000..=0xe00a | 0xe0a0..=0xe0a3 | 0xe0b0..=0xe0d7 |
+        0xe200..=0xe2a9 | 0xe300..=0xe3e3 | 0xe5fa..=0xe6b7 |
+        0xe700..=0xe8ef | 0xea60..=0xec1e | 0xed00..=0xf2ff |
+        0xf300..=0xf381 | 0xf400..=0xf533 | 0xf0001..=0xf1af0)
+}
+
+pub const TERMINAL_LINE_HEIGHT: std::ops::RangeInclusive<f32> = 1.0..=2.0;
+pub const DEFAULT_TERMINAL_LINE_HEIGHT: f32 = 1.3;
+
+/// Grid and preview use the same whole-pixel rows after applying zoom.
+pub fn terminal_cell_height(zoomed_size: f32, line_height: f32) -> f32 {
+    (zoomed_size * line_height).round()
+}
+
 /// Size limits of a font slot, in px at 100 % interface zoom.
 pub const MIN_SIZE: f32 = 8.;
 pub const MAX_SIZE: f32 = 32.;
@@ -97,6 +130,43 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn terminal_typography_rounds_after_zoom() {
+        for (zoom, default, taller) in [(0.8, 14., 16.), (1., 17., 20.), (1.5, 25., 29.)] {
+            let size = DEFAULT_TERMINAL_SIZE * zoom;
+            assert_eq!(
+                terminal_cell_height(size, DEFAULT_TERMINAL_LINE_HEIGHT),
+                default
+            );
+            assert_eq!(terminal_cell_height(size, 1.5), taller);
+        }
+    }
+
+    #[test]
+    fn terminal_typography_prefers_installed_mono_nerd_for_icons_only() {
+        let faces = names(&["Geist Mono", "Other Nerd Font", "UbuntuMono Nerd Font Mono"]);
+        assert_eq!(
+            terminal_icon_family(&faces),
+            Some("UbuntuMono Nerd Font Mono")
+        );
+        assert_eq!(terminal_icon_family(&faces[..2]), Some("Other Nerd Font"));
+        assert_eq!(terminal_icon_family(&faces[..1]), None);
+        for c in [
+            '\u{f418}',
+            '\u{f002}',
+            '\u{e5ff}',
+            '\u{f07b}',
+            '\u{f15b}',
+            '\u{f0156}',
+            '\u{e0b0}',
+        ] {
+            assert!(is_terminal_icon(c));
+        }
+        for c in ['a', 'é', '日', '─', '🚀', '\u{e900}', '\u{100000}'] {
+            assert!(!is_terminal_icon(c));
+        }
     }
 
     #[test]

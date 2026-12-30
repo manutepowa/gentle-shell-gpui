@@ -6,7 +6,7 @@
 //! Views use these instead of ad-hoc colors so every screen looks alike.
 
 use crate::shared::button::ActionButton;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 
@@ -451,6 +451,11 @@ static TERMINAL_FONT: RwLock<Option<SharedString>> = RwLock::new(None);
 /// The code and terminal sizes in px at 100 % zoom (f32 bits), set by
 /// `apply_theme`. Render code reads them without a `cx`.
 static CODE_SIZE: AtomicU32 = AtomicU32::new(gentle_core::fonts::DEFAULT_CODE_SIZE.to_bits());
+static TERMINAL_CELL_WIDTH: AtomicU32 = AtomicU32::new(1f32.to_bits());
+static TERMINAL_WEIGHT: AtomicU32 = AtomicU32::new(400f32.to_bits());
+static ONE_HALF_DARK: AtomicBool = AtomicBool::new(false);
+static TERMINAL_LINE_HEIGHT: AtomicU32 =
+    AtomicU32::new(gentle_core::fonts::DEFAULT_TERMINAL_LINE_HEIGHT.to_bits());
 static TERMINAL_SIZE: AtomicU32 =
     AtomicU32::new(gentle_core::fonts::DEFAULT_TERMINAL_SIZE.to_bits());
 
@@ -485,6 +490,22 @@ pub fn terminal_px(px_at_100: f32, rem: Pixels) -> Pixels {
     let terminal = f32::from_bits(TERMINAL_SIZE.load(Ordering::Relaxed));
     let zoom = f32::from(rem) / REM_AT_100;
     px(px_at_100 * (terminal / gentle_core::fonts::DEFAULT_TERMINAL_SIZE) * zoom)
+}
+
+pub fn terminal_colors() -> themes::TermColors {
+    themes::term(|t| t.with_terminal_ansi(ONE_HALF_DARK.load(Ordering::Relaxed)))
+}
+
+pub fn terminal_cell_width() -> f32 {
+    f32::from_bits(TERMINAL_CELL_WIDTH.load(Ordering::Relaxed))
+}
+
+pub fn terminal_weight() -> FontWeight {
+    FontWeight(f32::from_bits(TERMINAL_WEIGHT.load(Ordering::Relaxed)))
+}
+
+pub fn terminal_line_height() -> f32 {
+    f32::from_bits(TERMINAL_LINE_HEIGHT.load(Ordering::Relaxed))
 }
 
 fn chosen_or_default(slot: &RwLock<Option<SharedString>>) -> SharedString {
@@ -564,6 +585,10 @@ pub fn apply_theme(cx: &mut App) {
     use themes::FontSlot;
     let code_size = fonts.size(FontSlot::Code);
     CODE_SIZE.store(code_size.to_bits(), Ordering::Relaxed);
+    TERMINAL_CELL_WIDTH.store(fonts.terminal_cell_width().to_bits(), Ordering::Relaxed);
+    TERMINAL_WEIGHT.store(fonts.terminal_weight().to_bits(), Ordering::Relaxed);
+    ONE_HALF_DARK.store(fonts.one_half_dark, Ordering::Relaxed);
+    TERMINAL_LINE_HEIGHT.store(fonts.terminal_line_height().to_bits(), Ordering::Relaxed);
     TERMINAL_SIZE.store(fonts.size(FontSlot::Terminal).to_bits(), Ordering::Relaxed);
     let mode = if p.light {
         ThemeMode::Light

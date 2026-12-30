@@ -59,7 +59,7 @@ pub(super) enum SizeInput {
     Invalid,
 }
 
-pub(super) fn parse_size(text: &str) -> SizeInput {
+pub(super) fn parse_size(text: &str, range: std::ops::RangeInclusive<f32>) -> SizeInput {
     let text = text.trim();
     let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
     if text.is_empty() {
@@ -76,11 +76,11 @@ pub(super) fn parse_size(text: &str) -> SizeInput {
     if whole.is_empty() || !digits(whole) || !digits(fraction) {
         return SizeInput::Invalid;
     }
-    if fraction.is_empty() && matches!(whole, "1" | "2" | "3") {
+    if range == (MIN_SIZE..=MAX_SIZE) && fraction.is_empty() && matches!(whole, "1" | "2" | "3") {
         return SizeInput::Incomplete;
     }
     match text.parse::<f32>() {
-        Ok(size) if (MIN_SIZE..=MAX_SIZE).contains(&size) => SizeInput::Valid(size),
+        Ok(size) if range.contains(&size) => SizeInput::Valid(size),
         _ => SizeInput::Invalid,
     }
 }
@@ -93,11 +93,58 @@ fn format_size(size: f32) -> String {
     }
 }
 
-fn slot_index(slot: FontSlot) -> usize {
-    match slot {
-        FontSlot::Interface => 0,
-        FontSlot::Code => 1,
-        FontSlot::Terminal => 2,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SizeField {
+    LineHeight,
+    CellWidth,
+    Weight,
+    Pixels(FontSlot),
+}
+
+impl SizeField {
+    const ALL: [Self; 5] = [
+        Self::LineHeight,
+        Self::Pixels(FontSlot::Code),
+        Self::Pixels(FontSlot::Terminal),
+        Self::CellWidth,
+        Self::Weight,
+    ];
+
+    fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|field| *field == self)
+            .expect("visible size field")
+    }
+
+    fn value(self, fonts: &Fonts) -> f32 {
+        match self {
+            Self::LineHeight => fonts.terminal_line_height(),
+            Self::CellWidth => fonts.terminal_cell_width(),
+            Self::Weight => fonts.terminal_weight(),
+            Self::Pixels(slot) => fonts.size(slot),
+        }
+    }
+
+    fn set(self, fonts: &mut Fonts, value: f32) {
+        match self {
+            Self::LineHeight => fonts.set_terminal_line_height(value),
+            Self::CellWidth => fonts.set_terminal_cell_width(value),
+            Self::Weight => fonts.set_terminal_weight(value),
+            Self::Pixels(slot) => fonts.set_size(slot, value),
+        }
+    }
+
+    fn parse(self, text: &str) -> SizeInput {
+        parse_size(
+            text,
+            match self {
+                Self::LineHeight => fonts::TERMINAL_LINE_HEIGHT,
+                Self::CellWidth => Fonts::CELL_WIDTH,
+                Self::Weight => Fonts::WEIGHT,
+                Self::Pixels(_) => MIN_SIZE..=MAX_SIZE,
+            },
+        )
     }
 }
 
@@ -106,7 +153,8 @@ fn slot_index(slot: FontSlot) -> usize {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Change {
     Family(FontSlot, Option<SharedString>),
-    Size(FontSlot, f32),
+    Size(SizeField, f32),
+    Ansi(bool),
 }
 
 impl Change {
@@ -116,13 +164,14 @@ impl Change {
         let mut fonts = current.clone();
         match self {
             Change::Family(slot, family) => fonts.set(*slot, family.clone()),
-            Change::Size(slot, size) => fonts.set_size(*slot, *size),
+            Change::Size(slot, size) => slot.set(&mut fonts, *size),
+            Change::Ansi(before) => fonts.one_half_dark = *before,
         }
         fonts
     }
 
     /// The toast after the change, naming what `applied` now uses.
-    pub(super) fn message(&self, applied: &Fonts) -> String {
+    pub(super) fn message(&self, applied: &Fonts, template: &str) -> String {
         match *self {
             Change::Family(slot, _) => match (applied.get(slot), slot) {
                 (Some(family), _) => {
@@ -133,7 +182,14 @@ impl Change {
                 }
                 (None, _) => format!("{} reset to default. Click to undo.", slot_label(slot)),
             },
-            Change::Size(slot, _) => format!(
+            Change::Size(SizeField::LineHeight, _) => {
+                template.replace("{height}", &format_size(applied.terminal_line_height()))
+            }
+            Change::Size(field @ (SizeField::CellWidth | SizeField::Weight), _) => {
+                template.replace("{value}", &format_size(field.value(applied)))
+            }
+            Change::Ansi(_) => template.to_owned(),
+            Change::Size(SizeField::Pixels(slot), _) => format!(
                 "{} size changed to {} px. Click to undo.",
                 slot_label(slot),
                 format_size(applied.size(slot))
@@ -151,7 +207,7 @@ struct FontToast;
 pub(super) fn preview_fonts(
     applied: &Fonts,
     peek: Option<(FontSlot, Option<&str>)>,
-    texts: &[String; 3],
+    texts: &[String; SizeField::ALL.len()],
 ) -> Fonts {
     let mut fonts = applied.clone();
     if let Some((slot, family)) = peek {
@@ -160,9 +216,9 @@ pub(super) fn preview_fonts(
             family.map(|name| SharedString::from(name.to_string())),
         );
     }
-    for slot in FontSlot::ALL {
-        if let SizeInput::Valid(size) = parse_size(&texts[slot_index(slot)]) {
-            fonts.set_size(slot, size);
+    for slot in SizeField::ALL {
+        if let SizeInput::Valid(size) = slot.parse(&texts[slot.index()]) {
+            slot.set(&mut fonts, size);
         }
     }
     fonts
@@ -188,11 +244,11 @@ pub(super) fn effective_family(
 
 /// The picker's state: which slot's list is open, the search, the cursor.
 pub(super) struct FontsUi {
-    /// The text of each size field, in `FontSlot::ALL` order; a valid one
+    /// The text of each size field, in `SizeField::ALL` order; a valid one
     /// previews until Enter or leaving the field applies it.
-    texts: [String; 3],
-    /// One number field per slot, in `FontSlot::ALL` order.
-    sizes: [Entity<InputState>; 3],
+    texts: [String; SizeField::ALL.len()],
+    /// Number inputs in `SizeField::ALL` order.
+    sizes: [Entity<InputState>; SizeField::ALL.len()],
     /// Whether the Reading Desk is expanded.
     pub(super) desk_open: bool,
     pub(super) open: Option<FontSlot>,
@@ -216,7 +272,7 @@ impl FontsUi {
                 .placeholder(language::text(cx, "settings.appearance.fonts.search"))
         });
         let applied = cx.global::<themes::Themes>().fonts.clone();
-        let texts = FontSlot::ALL.map(|slot| format_size(applied.size(slot)));
+        let texts = SizeField::ALL.map(|slot| format_size(slot.value(&applied)));
         let sizes = texts
             .clone()
             .map(|text| cx.new(|cx| InputState::new(window, cx).default_value(text)));
@@ -234,13 +290,13 @@ impl FontsUi {
                 }
             }
         })];
-        for (slot, input) in FontSlot::ALL.into_iter().zip(&sizes) {
+        for (slot, input) in SizeField::ALL.into_iter().zip(&sizes) {
             subscriptions.push(cx.subscribe_in(
                 input,
                 window,
                 move |this, input, event: &InputEvent, window, cx| match event {
                     InputEvent::Change => {
-                        this.fonts.texts[slot_index(slot)] = input.read(cx).value().to_string();
+                        this.fonts.texts[slot.index()] = input.read(cx).value().to_string();
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } | InputEvent::Blur => {
@@ -485,17 +541,17 @@ impl SettingsView {
 
     /// Enter or leaving a size field: apply a valid new size, else put the
     /// applied one back in the field.
-    fn commit_size(&mut self, slot: FontSlot, window: &mut Window, cx: &mut Context<Self>) {
+    fn commit_size(&mut self, slot: SizeField, window: &mut Window, cx: &mut Context<Self>) {
         let applied = cx.global::<themes::Themes>().fonts.clone();
-        let before = applied.size(slot);
-        match parse_size(&self.fonts.texts[slot_index(slot)]) {
+        let before = slot.value(&applied);
+        match slot.parse(&self.fonts.texts[slot.index()]) {
             SizeInput::Valid(size) if size != before => {
                 let mut next = applied;
-                next.set_size(slot, size);
+                slot.set(&mut next, size);
                 self.apply_font_change(next, Change::Size(slot, before), window, cx);
             }
             _ => {
-                self.fonts.texts[slot_index(slot)] = format_size(before);
+                self.fonts.texts[slot.index()] = format_size(before);
                 self.set_size_input(slot, window, cx);
             }
         }
@@ -512,7 +568,20 @@ impl SettingsView {
         themes::apply_fonts(next, cx);
         // What the app really uses now: an uninstalled family is dropped.
         let applied = cx.global::<themes::Themes>().fonts.clone();
-        let note = Notification::info(change.message(&applied))
+        let template = match change {
+            Change::Size(SizeField::LineHeight, _) => {
+                language::text(cx, "settings.appearance.fonts.height_changed")
+            }
+            Change::Size(SizeField::CellWidth, _) => {
+                language::text(cx, "settings.appearance.fonts.width_changed")
+            }
+            Change::Size(SizeField::Weight, _) => {
+                language::text(cx, "settings.appearance.fonts.weight_changed")
+            }
+            Change::Ansi(_) => language::text(cx, "settings.appearance.fonts.ansi_changed"),
+            _ => String::new(),
+        };
+        let note = Notification::info(change.message(&applied, &template))
             .id::<FontToast>()
             .on_click(move |_, window, cx| {
                 // The click runs inside the notice's own update; removing it
@@ -531,18 +600,18 @@ impl SettingsView {
     /// instead of letting Esc close the whole screen. False when no size
     /// field has focus.
     fn cancel_size_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(slot) = FontSlot::ALL.into_iter().find(|&slot| {
-            self.fonts.sizes[slot_index(slot)]
+        let Some(slot) = SizeField::ALL.into_iter().find(|&slot| {
+            self.fonts.sizes[slot.index()]
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window)
         }) else {
             return false;
         };
-        let applied = cx.global::<themes::Themes>().fonts.size(slot);
+        let applied = slot.value(&cx.global::<themes::Themes>().fonts);
         // Restore the text first: the blur that follows then has nothing
         // new to apply.
-        self.fonts.texts[slot_index(slot)] = format_size(applied);
+        self.fonts.texts[slot.index()] = format_size(applied);
         self.set_size_input(slot, window, cx);
         window.blur(cx);
         cx.notify();
@@ -552,19 +621,19 @@ impl SettingsView {
     /// Show the applied sizes in every field the user is not typing in.
     fn sync_size_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let applied = cx.global::<themes::Themes>().fonts.clone();
-        for slot in FontSlot::ALL {
-            let input = &self.fonts.sizes[slot_index(slot)];
+        for slot in SizeField::ALL {
+            let input = &self.fonts.sizes[slot.index()];
             if input.read(cx).focus_handle(cx).is_focused(window) {
                 continue;
             }
-            self.fonts.texts[slot_index(slot)] = format_size(applied.size(slot));
+            self.fonts.texts[slot.index()] = format_size(slot.value(&applied));
             self.set_size_input(slot, window, cx);
         }
     }
 
-    fn set_size_input(&mut self, slot: FontSlot, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.fonts.texts[slot_index(slot)].clone();
-        self.fonts.sizes[slot_index(slot)].update(cx, |state, cx| {
+    fn set_size_input(&mut self, slot: SizeField, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.fonts.texts[slot.index()].clone();
+        self.fonts.sizes[slot.index()].update(cx, |state, cx| {
             if state.value().as_ref() != text {
                 state.set_value(text, window, cx);
             }
@@ -591,7 +660,7 @@ impl SettingsView {
     pub(super) fn fonts_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
         let applied = cx.global::<themes::Themes>().fonts.clone();
         let default_interface = ui::default_interface(cx);
-        FontSlot::ALL
+        let mut rows: Vec<_> = FontSlot::ALL
             .into_iter()
             .map(|slot| {
                 let name = language::text(
@@ -620,22 +689,52 @@ impl SettingsView {
                                 .child(glyph(slot)),
                         )
                         .child(div().flex_1().min_w_0().child(self.font_picker(slot, cx)))
-                        .child(self.size_field(slot)),
+                        .child(self.size_field(SizeField::Pixels(slot))),
                 )
             })
-            .collect()
+            .collect();
+        rows.push(setting(
+            language::text(cx, "settings.appearance.fonts.line_height"),
+            None,
+            self.size_field(SizeField::LineHeight),
+        ));
+        rows.push(setting(
+            language::text(cx, "settings.appearance.fonts.cell_width"),
+            None,
+            self.size_field(SizeField::CellWidth),
+        ));
+        rows.push(setting(
+            language::text(cx, "settings.appearance.fonts.weight"),
+            None,
+            self.size_field(SizeField::Weight),
+        ));
+        rows.push(setting(
+            language::text(cx, "settings.appearance.fonts.ansi"),
+            Some(language::text(cx, "settings.appearance.fonts.ansi_hint").into()),
+            super::layout::switch(
+                "terminal-ansi",
+                applied.one_half_dark,
+                cx.listener(|this, on: &bool, window, cx| {
+                    let mut next = cx.global::<themes::Themes>().fonts.clone();
+                    let before = next.one_half_dark;
+                    next.one_half_dark = *on;
+                    this.apply_font_change(next, Change::Ansi(before), window, cx);
+                }),
+            ),
+        ));
+        rows
     }
 
     /// The size column: a number field for code and terminal. The interface
     /// has no size of its own (Interface size, the zoom, sets it), so its row
     /// keeps the column empty to line the pickers up.
-    fn size_field(&self, slot: FontSlot) -> Div {
+    fn size_field(&self, slot: SizeField) -> Div {
         let column = h_flex().w(rems(80. / 16.)).flex_shrink_0().items_center();
-        if !slot.has_size() {
+        if matches!(slot, SizeField::Pixels(font) if !font.has_size()) {
             return column;
         }
-        let input = &self.fonts.sizes[slot_index(slot)];
-        let invalid = parse_size(&self.fonts.texts[slot_index(slot)]) == SizeInput::Invalid;
+        let input = &self.fonts.sizes[slot.index()];
+        let invalid = slot.parse(&self.fonts.texts[slot.index()]) == SizeInput::Invalid;
         // The unit sits inside the field, so the digits keep its width.
         column.child(
             super::layout::field(
@@ -647,13 +746,13 @@ impl SettingsView {
                             .min_w(rems(28. / 16.))
                             .child(Input::new(input).appearance(false).small()),
                     )
-                    .child(
+                    .children(matches!(slot, SizeField::Pixels(_)).then(|| {
                         div()
                             .flex_none()
                             .text_xs()
                             .text_color(ui::faint())
-                            .child("px"),
-                    ),
+                            .child("px")
+                    })),
                 invalid,
             )
             .px_2(),
@@ -842,8 +941,8 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::{
-        Change, FontSlot, HashSet, SizeInput, effective_family, entry_cursor, fit_rows,
-        format_size, parse_size, picker_entries, preview_fonts,
+        Change, FontSlot, HashSet, SizeField, SizeInput, effective_family, entry_cursor, fit_rows,
+        format_size, picker_entries, preview_fonts,
     };
     use crate::shared::themes::Fonts;
     use crate::shared::ui;
@@ -856,12 +955,13 @@ mod tests {
         Window, anchored, div, point, px, rems, uniform_list,
     };
 
-    fn texts(fonts: &Fonts) -> [String; 3] {
-        FontSlot::ALL.map(|slot| format_size(fonts.size(slot)))
+    fn texts(fonts: &Fonts) -> [String; SizeField::ALL.len()] {
+        SizeField::ALL.map(|slot| format_size(slot.value(fonts)))
     }
 
     #[test]
     fn size_text_distinguishes_valid_intermediate_and_invalid() {
+        let parse_size = |text| SizeField::Pixels(FontSlot::Terminal).parse(text);
         assert_eq!(parse_size("14"), SizeInput::Valid(14.));
         assert_eq!(parse_size(" 8.5 "), SizeInput::Valid(8.5));
         assert_eq!(parse_size("8"), SizeInput::Valid(8.));
@@ -905,6 +1005,25 @@ mod tests {
     }
 
     #[test]
+    fn terminal_typography_previews_valid_heights_without_changing_size() {
+        let applied = Fonts::default();
+        let mut typed = texts(&applied);
+        for height in ["1", "1.5", "2"] {
+            typed[0] = height.into();
+            let preview = preview_fonts(&applied, None, &typed);
+            assert_eq!(
+                preview.terminal_line_height(),
+                height.parse::<f32>().unwrap()
+            );
+            assert_eq!(preview.size(FontSlot::Terminal), 13.);
+        }
+        for height in ["1.3", "0.9", "2.1", "", "1.", "NaN"] {
+            typed[0] = height.into();
+            assert_eq!(preview_fonts(&applied, None, &typed), applied);
+        }
+    }
+
+    #[test]
     fn only_a_valid_typed_size_previews() {
         let applied = Fonts::default();
         let mut typed = texts(&applied);
@@ -932,7 +1051,13 @@ mod tests {
         let undone = code_change.revert(&fonts);
         assert_eq!(undone.get(FontSlot::Code), None);
         assert_eq!(undone.size(FontSlot::Terminal), 18.);
-        let size_change = Change::Size(FontSlot::Terminal, 13.);
+        let mut taller = undone.clone();
+        taller.set_terminal_line_height(1.6);
+        assert_eq!(
+            Change::Size(SizeField::LineHeight, 1.3).revert(&taller),
+            undone
+        );
+        let size_change = Change::Size(SizeField::Pixels(FontSlot::Terminal), 13.);
         let undone = size_change.revert(&undone);
         assert_eq!(undone, Fonts::default());
     }
@@ -943,19 +1068,19 @@ mod tests {
         fonts.set(FontSlot::Code, Some("IosevkaTerm".into()));
         fonts.set_size(FontSlot::Terminal, 15.5);
         assert_eq!(
-            Change::Family(FontSlot::Code, None).message(&fonts),
+            Change::Family(FontSlot::Code, None).message(&fonts, ""),
             "Code font changed to IosevkaTerm. Click to undo."
         );
         assert_eq!(
-            Change::Family(FontSlot::Interface, Some("Georgia".into())).message(&fonts),
+            Change::Family(FontSlot::Interface, Some("Georgia".into())).message(&fonts, ""),
             "Interface font reset to default. Click to undo."
         );
         assert_eq!(
-            Change::Family(FontSlot::Terminal, Some("Menlo".into())).message(&fonts),
+            Change::Family(FontSlot::Terminal, Some("Menlo".into())).message(&fonts, ""),
             "Terminal font now follows the code font. Click to undo."
         );
         assert_eq!(
-            Change::Size(FontSlot::Terminal, 13.).message(&fonts),
+            Change::Size(SizeField::Pixels(FontSlot::Terminal), 13.).message(&fonts, ""),
             "Terminal font size changed to 15.5 px. Click to undo."
         );
     }

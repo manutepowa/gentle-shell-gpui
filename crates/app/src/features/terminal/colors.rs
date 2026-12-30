@@ -5,6 +5,7 @@ use rio_vt::config::colors::term::TermColors as Overrides;
 use rio_vt::config::colors::{AnsiColor, ColorRgb, NamedColor};
 
 use crate::shared::themes::{self, TermColors};
+use crate::shared::ui;
 
 const fn hex(v: u32) -> ColorRgb {
     ColorRgb {
@@ -69,15 +70,16 @@ pub(crate) fn for_index(index: usize, overrides: &Overrides) -> ColorRgb {
     if let Some(stored) = overrides[index] {
         return ColorRgb::from_color_arr(stored);
     }
-    themes::term(|t| match index {
-        0..=255 => indexed_in(t, index as u8),
+    let t = ui::terminal_colors();
+    match index {
+        0..=255 => indexed_in(&t, index as u8),
         256 => hex(t.fg),
         257 => hex(t.bg),
         258 => hex(t.cursor),
         259..=266 => dim(hex(t.ansi[index - 259])),
         267 => hex(t.fg),
         _ => hex(t.dim_fg),
-    })
+    }
 }
 
 fn resolve_in(t: &TermColors, color: AnsiColor, overrides: &Overrides) -> ColorRgb {
@@ -135,7 +137,7 @@ pub(crate) struct FrameColors<'a> {
 impl<'a> FrameColors<'a> {
     pub(crate) fn new(overrides: &'a Overrides) -> Self {
         Self {
-            term: themes::term(|t| *t),
+            term: ui::terminal_colors(),
             overrides,
             fg: None,
             bg: None,

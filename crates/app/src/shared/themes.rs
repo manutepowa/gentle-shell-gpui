@@ -345,6 +345,19 @@ pub fn read_font(path: &Path, slot: FontSlot) -> Option<String> {
 /// installed ones); invalid values are the defaults.
 pub fn read_fonts(path: &Path) -> Fonts {
     let mut fonts = Fonts::default();
+    if let Some(width) = read_key(path, "terminalCellWidth").and_then(|v| v.as_f64()) {
+        fonts.set_terminal_cell_width(width as f32);
+    }
+    if let Some(weight) = read_key(path, "terminalFontWeight").and_then(|v| v.as_f64()) {
+        fonts.set_terminal_weight(weight as f32);
+    }
+    fonts.one_half_dark = read_key(path, "terminalAnsi")
+        .as_ref()
+        .and_then(Value::as_str)
+        == Some("one-half-dark");
+    if let Some(height) = read_key(path, "terminalLineHeight").and_then(|v| v.as_f64()) {
+        fonts.set_terminal_line_height(height as f32);
+    }
     for slot in FontSlot::ALL {
         fonts.set(slot, read_font(path, slot).map(SharedString::from));
         if !slot.has_size() {
@@ -364,6 +377,22 @@ pub fn read_fonts(path: &Path) -> Fonts {
 /// legacy size (it has no size of its own).
 pub fn write_fonts(path: &Path, fonts: &Fonts) -> std::io::Result<()> {
     update_settings(path, |object| {
+        for (key, value) in [
+            ("terminalLineHeight", fonts.terminal_line_height),
+            ("terminalCellWidth", fonts.terminal_cell_width),
+            ("terminalFontWeight", fonts.terminal_weight),
+        ] {
+            if let Some(value) = value {
+                object.insert(key.into(), Value::from(value));
+            } else {
+                object.remove(key);
+            }
+        }
+        if fonts.one_half_dark {
+            object.insert("terminalAnsi".into(), Value::from("one-half-dark"));
+        } else {
+            object.remove("terminalAnsi");
+        }
         for slot in FontSlot::ALL {
             match fonts.get(slot).and_then(|f| fonts::normalize(f)) {
                 Some(name) => object.insert(slot.key().to_string(), Value::String(name)),
@@ -393,6 +422,17 @@ pub struct TermColors {
 }
 
 impl TermColors {
+    /// Override indexed colors only, never pane colors or the cursor.
+    pub fn with_terminal_ansi(mut self, one_half_dark: bool) -> Self {
+        if one_half_dark {
+            self.ansi = [
+                0x282c34, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xdcdfe4,
+                0x5c6370, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xdcdfe4,
+            ];
+        }
+        self
+    }
+
     pub fn new(theme: &Theme) -> Self {
         Self {
             ansi: theme.ansi,
@@ -534,9 +574,43 @@ pub struct Fonts {
     /// interface has no size of its own (see [`FontSlot::has_size`]).
     pub code_size: Option<f32>,
     pub terminal_size: Option<f32>,
+    terminal_line_height: Option<f32>,
+    terminal_cell_width: Option<f32>,
+    terminal_weight: Option<f32>,
+    pub one_half_dark: bool,
 }
 
 impl Fonts {
+    pub const CELL_WIDTH: std::ops::RangeInclusive<f32> = 0.8..=1.2;
+    pub const WEIGHT: std::ops::RangeInclusive<f32> = 100.0..=900.0;
+
+    pub fn terminal_cell_width(&self) -> f32 {
+        self.terminal_cell_width.unwrap_or(1.)
+    }
+
+    pub fn set_terminal_cell_width(&mut self, width: f32) {
+        self.terminal_cell_width = Some(width).filter(|w| Self::CELL_WIDTH.contains(w) && *w != 1.);
+    }
+
+    pub fn terminal_weight(&self) -> f32 {
+        self.terminal_weight.unwrap_or(400.)
+    }
+
+    pub fn set_terminal_weight(&mut self, weight: f32) {
+        self.terminal_weight = Some(weight).filter(|w| Self::WEIGHT.contains(w) && *w != 400.);
+    }
+
+    pub fn terminal_line_height(&self) -> f32 {
+        self.terminal_line_height
+            .unwrap_or(fonts::DEFAULT_TERMINAL_LINE_HEIGHT)
+    }
+
+    pub fn set_terminal_line_height(&mut self, height: f32) {
+        self.terminal_line_height = Some(height).filter(|h| {
+            fonts::TERMINAL_LINE_HEIGHT.contains(h) && *h != fonts::DEFAULT_TERMINAL_LINE_HEIGHT
+        });
+    }
+
     pub fn get(&self, slot: FontSlot) -> Option<&SharedString> {
         match slot {
             FontSlot::Interface => self.interface.as_ref(),
@@ -1114,6 +1188,31 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["settings.json"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn terminal_typography_roundtrips_only_custom_heights() {
+        let dir = scratch("fonts-height");
+        let path = dir.join("settings.json");
+        for height in ["1", "1.5", "2", "0.99", "2.01", "null", "1.3"] {
+            std::fs::write(
+                &path,
+                format!(r#"{{"terminalLineHeight":{height},"theme":"cute"}}"#),
+            )
+            .unwrap();
+            let fonts = read_fonts(&path);
+            write_fonts(&path, &fonts).unwrap();
+            let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(value["theme"], "cute");
+            if matches!(height, "1" | "1.5" | "2") {
+                assert_eq!(fonts.terminal_line_height(), height.parse::<f32>().unwrap());
+                assert_eq!(value["terminalLineHeight"].as_f64(), height.parse().ok());
+            } else {
+                assert_eq!(fonts.terminal_line_height(), 1.3);
+                assert!(value.get("terminalLineHeight").is_none());
+            }
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

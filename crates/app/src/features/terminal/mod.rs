@@ -74,8 +74,10 @@ const DEFAULT_CURSOR: CursorShape = CursorShape::Beam;
 
 /// Font size and padding in px at 100 %; they follow the interface size.
 const FONT_SIZE: f32 = 13.;
-const LINE_HEIGHT: f32 = 1.3;
 const PADDING: f32 = 10.;
+
+/// Installed families are resolved once, never while building a frame.
+static ICON_FONT: std::sync::OnceLock<Option<SharedString>> = std::sync::OnceLock::new();
 
 pub(crate) const INITIAL_GRID: (u16, u16) = (24, 80);
 
@@ -307,9 +309,9 @@ pub struct TerminalView {
     /// Where the pointer is, while it is over the pane: the hover follows
     /// a path that moves under it.
     pointer: Rc<Cell<Option<Point<Pixels>>>>,
-    /// The cell measured for a font size and family; measured again when the
-    /// interface size or the terminal font changes.
-    cell: Option<(Pixels, SharedString, CellMetrics)>,
+    /// Cache by measurement inputs, including the line-height multiplier,
+    /// not the resulting rounded cell dimensions.
+    cell: Option<(Pixels, Font, CellMetrics, f32, f32)>,
     selecting: bool,
     /// The buttons whose press went to the program, each at the cell its
     /// last report named: its release follows, there when its cell can't be
@@ -601,7 +603,9 @@ impl TerminalView {
 }
 
 fn mono_font() -> Font {
-    font(ui::terminal_mono())
+    let mut font = font(ui::terminal_mono());
+    font.weight = ui::terminal_weight();
+    font
 }
 
 /// Registers the terminal's key bindings from the app's defaults (like every
@@ -685,7 +689,11 @@ impl TerminalView {
             relay: matches!(launch, Launch::Relay(_)),
         };
         let font_size = font_size(window);
-        let metrics = Self::measure_cell(font_size, window);
+        let line_height = ui::terminal_line_height();
+        let font = mono_font();
+        let width = ui::terminal_cell_width();
+        let metrics =
+            Self::measure_cell(&font, font_size, line_height, width, window.text_system());
         let geometry = Geometry {
             origin: Point::default(),
             cell: metrics.size,
@@ -813,7 +821,7 @@ impl TerminalView {
             link_menu: None,
             pressed_link: None,
             pointer: Rc::new(Cell::new(None)),
-            cell: Some((font_size, ui::terminal_mono(), metrics)),
+            cell: Some((font_size, font, metrics, line_height, width)),
             selecting: false,
             reported_buttons: Vec::new(),
             reported_move: None,
@@ -1177,9 +1185,18 @@ impl TerminalView {
         }
     }
 
-    fn measure_cell(font_size: Pixels, window: &mut Window) -> CellMetrics {
-        let text_system = window.text_system();
-        let font_id = text_system.resolve_font(&mono_font());
+    pub(crate) fn measure_cell(
+        font: &Font,
+        font_size: Pixels,
+        line_height: f32,
+        width_scale: f32,
+        text_system: &TextSystem,
+    ) -> CellMetrics {
+        ICON_FONT.get_or_init(|| {
+            gentle_core::fonts::terminal_icon_family(&text_system.all_font_names())
+                .map(|name| SharedString::from(name.to_owned()))
+        });
+        let font_id = text_system.resolve_font(font);
         let advance = |c: char| text_system.advance(font_id, font_size, c).ok();
         let width = advance('m').map(|s| s.width).unwrap_or(font_size * 0.6);
         let probes: Vec<Pixels> = MONOSPACE_PROBES
@@ -1187,23 +1204,35 @@ impl TerminalView {
             .filter_map(|&c| advance(c).map(|s| s.width))
             .collect();
         CellMetrics {
-            size: size(width, px((f32::from(font_size) * LINE_HEIGHT).round())),
-            monospace: same_advance(width, &probes),
+            size: size(
+                width * width_scale,
+                px(gentle_core::fonts::terminal_cell_height(
+                    font_size.into(),
+                    line_height,
+                )),
+            ),
+            // A scaled grid cannot batch ASCII at the face's natural advance.
+            monospace: width_scale == 1. && same_advance(width, &probes),
         }
     }
 
-    fn cell_size(&mut self, window: &mut Window) -> CellMetrics {
+    fn cell_size(&mut self, window: &mut Window, line_height: f32) -> CellMetrics {
         let font_size = font_size(window);
-        let family = ui::terminal_mono();
+        let font = mono_font();
+        let width = ui::terminal_cell_width();
         match &self.cell {
-            Some((measured, measured_family, cell))
-                if *measured == font_size && *measured_family == family =>
+            Some((measured, measured_font, cell, measured_height, measured_width))
+                if *measured == font_size
+                    && *measured_font == font
+                    && *measured_width == width
+                    && *measured_height == line_height =>
             {
                 *cell
             }
             _ => {
-                let cell = Self::measure_cell(font_size, window);
-                self.cell = Some((font_size, family, cell));
+                let cell =
+                    Self::measure_cell(&font, font_size, line_height, width, window.text_system());
+                self.cell = Some((font_size, font, cell, line_height, width));
                 cell
             }
         }
@@ -2199,7 +2228,12 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let line_height = f32::from(self.cell_size(window).size.height).max(1.);
+        let line_height = f32::from(
+            self.cell_size(window, ui::terminal_line_height())
+                .size
+                .height,
+        )
+        .max(1.);
         self.scroll_accum += f32::from(event.delta.pixel_delta(px(line_height)).y);
         let lines = (self.scroll_accum / line_height).trunc() as i32;
         if lines == 0 {
@@ -2336,8 +2370,8 @@ impl EntityInputHandler for TerminalView {
 /// monospace (a proportional fallback, or the user's choice) still gets every
 /// glyph on its cell, painted one by one.
 #[derive(Clone, Copy)]
-struct CellMetrics {
-    size: Size<Pixels>,
+pub(crate) struct CellMetrics {
+    pub(crate) size: Size<Pixels>,
     monospace: bool,
 }
 
@@ -2423,11 +2457,19 @@ struct RunStyle {
     strike: bool,
 }
 
+pub(crate) fn icon_family(selected: &SharedString) -> Option<&SharedString> {
+    if selected.to_ascii_lowercase().ends_with("nerd font mono") {
+        Some(selected)
+    } else {
+        ICON_FONT.get().and_then(Option::as_ref)
+    }
+}
+
 impl RunStyle {
     fn run(&self, len: usize) -> TextRun {
         let mut font = mono_font();
         if self.bold {
-            font.weight = FontWeight::BOLD;
+            font.weight = FontWeight((font.weight.0 + 100.).clamp(700., 900.));
         }
         if self.italic {
             font.style = FontStyle::Italic;
@@ -2451,7 +2493,7 @@ impl RunStyle {
 
     fn matches(&self, run: &TextRun) -> bool {
         run.color == self.color
-            && (run.font.weight == FontWeight::BOLD) == self.bold
+            && (run.font.weight != ui::terminal_weight()) == self.bold
             && (run.font.style == FontStyle::Italic) == self.italic
             && run.underline.is_some() == (self.underline || self.undercurl)
             && run.underline.is_some_and(|u| u.wavy) == self.undercurl
@@ -2472,7 +2514,13 @@ impl Batch {
         }
     }
 
-    fn push(&mut self, text: &str, style: &RunStyle, width: usize) {
+    fn push(
+        &mut self,
+        text: &str,
+        style: &RunStyle,
+        width: usize,
+        icon_font: Option<&SharedString>,
+    ) {
         if self.pending_spaces > 0 {
             // Blank cells between glyphs: never underlined or struck through.
             let plain = RunStyle {
@@ -2488,7 +2536,21 @@ impl Batch {
             self.pending_spaces = 0;
         }
         self.text.push_str(text);
-        self.push_run(text.len(), style);
+        // Non-ASCII cells always start their own batch. Override only the
+        // family: Linux checks the primary face before any fallback list.
+        if !self.ascii
+            && let Some(family) = icon_font
+            && text
+                .chars()
+                .next()
+                .is_some_and(gentle_core::fonts::is_terminal_icon)
+        {
+            let mut run = style.run(text.len());
+            run.font.family = family.clone();
+            self.runs.push(run);
+        } else {
+            self.push_run(text.len(), style);
+        }
         self.next_col += width;
     }
 
@@ -2669,6 +2731,9 @@ fn build_frame(
     let columns = rows.first().map_or(0, |cells| cells.inner.len());
     let hidden = vec![vec![false; columns]; rows.len()];
     let mut bg_run: Option<(usize, usize, usize, Hsla)> = None; // row, start col, end col, color
+    // Only the automatic fallback is cached; the selected family can change live.
+    let selected = ui::terminal_mono();
+    let icon_font = icon_family(&selected);
     let mut batch: Option<Batch> = None;
     let cell_origin = |row: usize, col: usize| {
         origin + gpui_kit::point(cell.width * col as f32, cell.height * row as f32)
@@ -2821,7 +2886,7 @@ fn build_frame(
                 batch = Some(Batch::new(row, col, ascii));
             }
             if let Some(b) = batch.as_mut() {
-                b.push(text, &style, width);
+                b.push(text, &style, width, icon_font);
             }
         }
     }
@@ -2885,10 +2950,50 @@ fn paint_frame(
                 BorderStyle::default(),
             ));
         }
+        let scaled = ui::terminal_cell_width() != 1.;
         for batch in &frame.batches {
             let origin = frame.batch_origin(batch);
-            let line =
-                text_system.shape_line(batch.text.clone().into(), font_size, &batch.runs, None);
+            // Scaled batches hold a single cell (possibly wide). GPUI decorates
+            // the natural advance, so draw those strokes on the grid instead.
+            let mut plain;
+            let mut runs = batch.runs.as_slice();
+            if scaled
+                && let [run] = runs
+                && (run.underline.is_some() || run.strikethrough.is_some())
+            {
+                let span = frame.cell.width * (batch.next_col - batch.col) as f32;
+                plain = run.clone();
+                if let Some(style) = plain.underline.take() {
+                    let at = origin + point(px(0.), frame.cell.height - px(2.));
+                    let color = style.color.unwrap_or(run.color);
+                    if style.wavy {
+                        let mut path = PathBuilder::stroke(style.thickness);
+                        path.move_to(at);
+                        // Complete cycles meet at both edges, including wide cells.
+                        let cycles = (f32::from(span) / 5.).round().max(1.) as usize;
+                        for i in 1..=4 * cycles {
+                            let x = span * (i as f32 / (4 * cycles) as f32);
+                            let y = [0., -1., 0., 1.][i % 4];
+                            path.line_to(at + point(x, px(y)));
+                        }
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, color);
+                        }
+                    } else {
+                        window
+                            .paint_quad(fill(Bounds::new(at, size(span, style.thickness)), color));
+                    }
+                }
+                if let Some(style) = plain.strikethrough.take() {
+                    let at = origin + point(px(0.), frame.cell.height * 0.5);
+                    window.paint_quad(fill(
+                        Bounds::new(at, size(span, style.thickness)),
+                        style.color.unwrap_or(run.color),
+                    ));
+                }
+                runs = std::slice::from_ref(&plain);
+            }
+            let line = text_system.shape_line(batch.text.clone().into(), font_size, runs, None);
             let _ = line.paint(origin, frame.cell.height, TextAlign::Left, None, window, cx);
         }
         paint_boxes(&frame, font_size, window);
@@ -3079,7 +3184,7 @@ impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::shared::diagnostics::render("TerminalView");
         let copy_mode = self.modes().contains(Mode::VI);
-        let metrics = self.cell_size(window);
+        let metrics = self.cell_size(window, ui::terminal_line_height());
         let cell = metrics.size;
         let font_size = font_size(window);
         let focused = self.focus_handle.is_focused(window);
@@ -5648,6 +5753,35 @@ mod tests {
     }
 
     #[test]
+    fn terminal_typography_keeps_styles_grid_and_utf8_lengths() {
+        let nerd = gpui_kit::SharedString::from("UbuntuMono Nerd Font Mono");
+        let primary = super::mono_font().family;
+        let style = super::RunStyle {
+            color: gpui_kit::rgb(0xffffff).into(),
+            bold: true,
+            italic: true,
+            underline: true,
+            undercurl: false,
+            strike: true,
+        };
+        for (text, available, expected) in [
+            ("a", Some(&nerd), &primary),
+            ("é", Some(&nerd), &primary),
+            ("\u{f418}", None, &primary),
+            ("\u{f418}", Some(&nerd), &nerd),
+            ("\u{f0156}", Some(&nerd), &nerd),
+        ] {
+            let mut batch = super::Batch::new(0, 3, text.is_ascii());
+            batch.push(text, &style, 1, available);
+            let run = &batch.runs[0];
+            assert_eq!(&run.font.family, expected);
+            assert!(style.matches(run));
+            assert_eq!(run.len, text.len());
+            assert_eq!(batch.next_col, 4);
+        }
+    }
+
+    #[test]
     fn frame_batches_keep_glyphs_on_the_grid() {
         let mut term = term_with("\x1b[4mab\x1b[0m  cd 日x\r\n\x1b[41m  \x1b[0m".as_bytes());
         let frame = build_frame(
@@ -6938,11 +7072,13 @@ bind '"\C-v": "handed\n"'
             let cell = gpui_kit::size(px(2.), px(16.));
             view.cell = Some((
                 super::font_size(window),
-                crate::shared::ui::terminal_mono(),
+                super::mono_font(),
                 super::CellMetrics {
                     size: cell,
                     monospace: true,
                 },
+                crate::shared::ui::terminal_line_height(),
+                crate::shared::ui::terminal_cell_width(),
             ));
             *view.geometry.borrow_mut() = super::Geometry {
                 origin: point(px(0.), px(0.)),
@@ -6955,6 +7091,25 @@ bind '"\C-v": "handed\n"'
         });
         cx.run_until_parked();
         (view, cx.clone(), rx)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[gpui::test]
+    fn terminal_typography_reuses_metrics_until_line_height_changes(cx: &mut gpui::TestAppContext) {
+        let (view, mut cx, _rx) = reporting_pane(cx);
+        cx.update(|window, cx| {
+            view.update(cx, |view, _| {
+                assert_eq!(
+                    view.cell_size(window, 1.3).size,
+                    gpui_kit::size(px(2.), px(16.))
+                );
+                let taller = view.cell_size(window, 1.5).size;
+                assert_eq!(taller.height, px(20.));
+                let restored = view.cell_size(window, 1.3).size;
+                assert_eq!(restored.height, px(17.));
+                assert_eq!(restored.width, taller.width);
+            });
+        });
     }
 
     /// Each write the pane handed its PTY since the last read, as text.

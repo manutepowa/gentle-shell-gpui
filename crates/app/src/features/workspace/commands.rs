@@ -68,7 +68,7 @@ impl Workspace {
 
     fn host_workspace_cwd(&self, window: &Window, cx: &App) -> Option<PathBuf> {
         if self.floating_terminal_visible()
-            && let Some(float) = &self.floating_terminal
+            && let Some(float) = self.floating_terminal()
             && float.view.focus_handle(cx).is_focused(window)
         {
             let terminal = float.view.read(cx);
@@ -149,14 +149,17 @@ impl Workspace {
         if matches!(command, Command::OpenTab { .. }) && self.floating_terminal_visible() {
             // Uncover the destination before it takes focus. Keep the entire
             // float until the save succeeds so an error can return to it.
-            let float = self.floating_terminal.take().unwrap();
+            let origin = self.current;
+            let float = self.terminal_slot(origin).take().unwrap();
             let reply = self.apply_workspace_command(command, window, cx);
-            if reply.is_err() {
+            // A save failure can happen after the destination is already shown.
+            let restore_focus = reply.is_err() && self.current == origin;
+            if restore_focus {
                 float.view.focus_handle(cx).focus(window, cx);
             }
-            self.floating_terminal = Some(float);
-            if reply.is_ok() {
-                self.dismiss_floating_terminal(cx);
+            *self.terminal_slot(origin) = Some(float);
+            if !restore_focus {
+                self.dismiss_floating_terminal_at(origin, cx);
             }
             return reply;
         }
@@ -579,15 +582,16 @@ mod tests {
             );
             assert_eq!(workspaces::load().workspaces[2].root, launch);
 
-            // The float was opened over the previous workspace and carries
-            // that launch folder; native creation looks beneath it instead.
+            // Each workspace keeps its own shell. Without a reported shell
+            // cwd, native creation uses the pane in the current workspace.
             let toggle = super::ToggleFloatingTerminal;
             ws.on_toggle_floating_terminal(&toggle, window, cx);
-            let float = ws.floating_terminal.as_ref().unwrap().view.clone();
-            ws.on_toggle_floating_terminal(&toggle, window, cx);
+            let first = ws.floating_terminal().unwrap().view.clone();
             ws.switch_workspace(1, window, cx);
+            assert!(!ws.floating_terminal_visible());
             ws.on_toggle_floating_terminal(&toggle, window, cx);
-            assert_eq!(float, ws.floating_terminal.as_ref().unwrap().view);
+            let float = ws.floating_terminal().unwrap().view.clone();
+            assert_ne!(first, float);
             assert!(float.focus_handle(cx).is_focused(window));
             assert!(float.read(cx).has_pty());
             assert_eq!(float.read(cx).shell_cwd(), None);
@@ -599,6 +603,10 @@ mod tests {
             let stored = workspaces::load();
             assert_eq!(stored.current, 3);
             assert_eq!(stored.workspaces[stored.current].root, other);
+            ws.switch_workspace(2, window, cx);
+            assert!(!ws.floating_terminal_visible());
+            ws.on_toggle_floating_terminal(&toggle, window, cx);
+            assert_eq!(ws.floating_terminal().unwrap().view, first);
 
             // The inert fixture is a terminal pane but has no TerminalView.
             ws.panes.get_mut(&pane).unwrap().item.view = unknown;
@@ -781,7 +789,7 @@ mod tests {
         super::super::tab_panel::tests::with_workspace(cx, vec![], 0, |ws, window, cx| {
             let toggle = super::ToggleFloatingTerminal;
             ws.on_toggle_floating_terminal(&toggle, window, cx);
-            let shell = ws.floating_terminal.as_ref().unwrap().view.clone();
+            let shell = ws.floating_terminal().unwrap().view.clone();
             assert!(shell.read(cx).has_pty());
             let request = |root| Command::OpenTab {
                 kind: protocol::TabKind::Terminal,
@@ -807,7 +815,7 @@ mod tests {
                     .is_focused(window)
             );
             ws.on_toggle_floating_terminal(&toggle, window, cx);
-            assert_eq!(ws.floating_terminal.as_ref().unwrap().view, shell);
+            assert_eq!(ws.floating_terminal().unwrap().view, shell);
             assert!(shell.read(cx).has_pty() && shell.focus_handle(cx).is_focused(window));
 
             // The tab can open but its snapshot can still fail to save.
@@ -847,7 +855,7 @@ mod tests {
                 ..Default::default()
             };
             ws.on_toggle_floating_terminal(&toggle, window, cx);
-            let shell = ws.floating_terminal.as_ref().unwrap().view.clone();
+            let shell = ws.floating_terminal().unwrap().view.clone();
             assert!(shell.focus_handle(cx).is_focused(window));
 
             // A folder with no workspace yet, then one that has it.

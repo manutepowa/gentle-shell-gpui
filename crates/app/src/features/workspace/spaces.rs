@@ -33,7 +33,11 @@ impl Workspace {
     pub(super) fn push_space(&mut self, name: Option<String>, root: PathBuf) -> usize {
         let base = name.unwrap_or_else(|| ui::split_path(&root).1);
         let name = workspaces::unique_name(self.spaces.iter().map(|s| s.name.as_str()), &base);
-        self.spaces.push(Space::new(name, root));
+        let mut space = Space::new(name, root);
+        if self.spaces.is_empty() {
+            space.floating_terminal = self.floating_terminal.take();
+        }
+        self.spaces.push(space);
         self.spaces.len() - 1
     }
 
@@ -68,6 +72,9 @@ impl Workspace {
             }
             None => self.current,
         };
+        if self.current != target {
+            self.dismiss_floating_terminal(cx);
+        }
         self.current = target;
         if let Some(prompt) = prompt {
             let root = self.spaces[target].root.clone();
@@ -165,6 +172,9 @@ impl Workspace {
         // A rename left by switching keeps its name, like a blur.
         self.finish_workspace_rename(true, window, cx);
         let changed = index != self.current;
+        if changed {
+            self.dismiss_floating_terminal(cx);
+        }
         self.current = index;
         self.home = None;
         if !self.spaces[index].tabs.is_empty() {
@@ -210,7 +220,10 @@ impl Workspace {
             self.current = previous;
             self.recent_folders = recent_folders;
             if appended {
-                self.spaces.pop();
+                let removed = self.spaces.pop().unwrap();
+                if self.spaces.is_empty() {
+                    self.floating_terminal = removed.floating_terminal;
+                }
             } else {
                 self.spaces[index].last_active = last_active;
             }
@@ -221,7 +234,7 @@ impl Workspace {
         self.clear_tab_selection(cx);
         self.selected_machine = None;
         self.home = None;
-        self.dismiss_floating_terminal(cx);
+        self.dismiss_floating_terminal_at(previous, cx);
         // A native tab activation can start a restored agent or terminal.
         // Leave those tabs dormant until the Desktop user opens one.
         if appended

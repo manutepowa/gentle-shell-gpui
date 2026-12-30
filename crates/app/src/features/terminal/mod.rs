@@ -6,6 +6,7 @@ mod apc;
 mod boxdrawing;
 mod card;
 mod colors;
+mod copy_mode;
 mod images;
 mod keys;
 mod link_menu;
@@ -320,6 +321,7 @@ pub struct TerminalView {
     scroll_accum: f32,
     /// Dead-key / IME composition in progress.
     marked: Option<String>,
+    pending_g: bool,
     /// Tells whether the shell is idle at its prompt; `None` when it can't
     /// be told (a backend's shell, a PTY that didn't start), and then a
     /// double Ctrl+C never closes the pane.
@@ -817,6 +819,7 @@ impl TerminalView {
             reported_move: None,
             scroll_accum: 0.,
             marked: None,
+            pending_g: false,
             shell_idle,
             double_interrupt: DoubleInterrupt::default(),
             close_hints: 0,
@@ -1260,6 +1263,10 @@ impl TerminalView {
         }
         {
             let mut term = self.term.lock();
+            // Includes Tab actions and text committed by the platform IME.
+            if term.mode().contains(Mode::VI) {
+                return;
+            }
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
         }
@@ -1356,6 +1363,9 @@ impl TerminalView {
     /// as its path so resting the pointer on the path shows the picture.
     fn paste(&mut self, _: &keys::Paste, window: &mut Window, cx: &mut Context<Self>) {
         self.drop_first_interrupt(cx);
+        if self.modes().contains(Mode::VI) {
+            return;
+        }
         let Some(item) = cx.read_from_clipboard() else {
             return;
         };
@@ -1592,8 +1602,13 @@ impl TerminalView {
         self.input(bytes.to_vec(), cx);
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
+        if self.modes().contains(Mode::VI) {
+            cx.stop_propagation();
+            self.copy_mode_key(ks, window, cx);
+            return;
+        }
         let interrupt = self.marked.is_none() && keys::is_interrupt(ks);
         if !interrupt {
             self.drop_first_interrupt(cx);
@@ -2288,6 +2303,9 @@ impl EntityInputHandler for TerminalView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.modes().contains(Mode::VI) {
+            return;
+        }
         self.marked = (!new_text.is_empty()).then(|| new_text.to_string());
         cx.notify();
     }
@@ -2537,7 +2555,12 @@ fn build_frame(
     term.damage_event_in_flight = false;
     let offset = term.display_offset() as i32;
     let selection = term.selection.as_ref().and_then(|s| s.to_range(term));
-    let cursor = term.cursor();
+    let mut cursor = term.cursor();
+    if term.mode().contains(Mode::VI) {
+        // Rio's cursor() is viewport-relative in Vi; cells use grid coordinates.
+        cursor.pos = term.vi_mode_cursor.pos;
+        cursor.content = CursorShape::Block;
+    }
     let cursor_visible = cursor.content != CursorShape::Hidden;
     let solid_cursor = focused && cursor_visible && cursor.content == CursorShape::Block;
     let selection_bg = {
@@ -3055,6 +3078,7 @@ fn link_menu_frame(
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::shared::diagnostics::render("TerminalView");
+        let copy_mode = self.modes().contains(Mode::VI);
         let metrics = self.cell_size(window);
         let cell = metrics.size;
         let font_size = font_size(window);
@@ -3209,7 +3233,13 @@ impl Render for TerminalView {
                 frame
             },
             move |bounds, frame, window, cx| {
-                window.handle_input(&focus_handle, ElementInputHandler::new(bounds, entity), cx);
+                if !copy_mode {
+                    window.handle_input(
+                        &focus_handle,
+                        ElementInputHandler::new(bounds, entity),
+                        cx,
+                    );
+                }
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                     paint_frame(frame, bounds, font_size, window, cx)
                 });
@@ -3220,13 +3250,18 @@ impl Render for TerminalView {
         let terminal = div()
             .id("terminal")
             .debug_selector(|| "terminal-input".into())
-            .key_context(keys::CONTEXT)
+            .key_context(if copy_mode {
+                "Terminal copy_mode"
+            } else {
+                keys::CONTEXT
+            })
             .track_focus(&self.focus_handle)
             .relative()
             .size_full()
             .p(rems(PADDING / 16.))
             .font_family(ui::terminal_mono())
             .cursor(CursorStyle::IBeam)
+            .on_action(cx.listener(Self::toggle_copy_mode))
             .on_action(cx.listener(Self::complete))
             .on_action(cx.listener(Self::back_tab))
             .on_action(cx.listener(Self::send_keystroke))
@@ -3254,6 +3289,18 @@ impl Render for TerminalView {
                 this.drop_paths(std::slice::from_ref(&drag.path), window, cx);
             }))
             .child(grid)
+            .when(copy_mode, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .bottom(rems(PADDING / 16.))
+                        .left(rems(PADDING / 16.))
+                        .child(ui::chip(
+                            language::text(cx, "terminal.copy_mode"),
+                            ui::petal(),
+                        )),
+                )
+            })
             .when_some(self.error.clone(), |this, error| {
                 this.child(
                     div()

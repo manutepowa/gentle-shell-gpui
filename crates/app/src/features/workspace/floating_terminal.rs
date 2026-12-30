@@ -105,7 +105,7 @@ impl Workspace {
             let subscription = cx.subscribe_in(&view, window, |this, source, event, window, cx| {
                 if !this
                     .floating_terminal()
-                    .is_some_and(|float| float.view == source)
+                    .is_some_and(|float| float.view == *source)
                 {
                     // A hidden shell can exit while another workspace has focus.
                     if matches!(event, TerminalEvent::Exited)
@@ -113,7 +113,7 @@ impl Workspace {
                             space
                                 .floating_terminal
                                 .as_ref()
-                                .is_some_and(|float| float.view == source)
+                                .is_some_and(|float| float.view == *source)
                         })
                     {
                         space.floating_terminal = None;

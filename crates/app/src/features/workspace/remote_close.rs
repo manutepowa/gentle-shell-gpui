@@ -196,7 +196,7 @@ impl Workspace {
                 .title(title)
                 .description(description)
                 .child(
-                    div().pt_2().child(
+                    div().pt_2().child(crate::shared::ui::click_target()).child(
                         Checkbox::new("remote-close-remember")
                             .small()
                             .checked(remember.get())
@@ -225,6 +225,7 @@ impl Workspace {
                                 .debug_selector(|| "remote-close-leave".into())
                                 .primary()
                                 .label(leave)
+                                .child(crate::shared::ui::click_target())
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     let remembered = leave_remember.get();
@@ -238,6 +239,7 @@ impl Workspace {
                                 .debug_selector(|| "remote-close-end".into())
                                 .danger()
                                 .label(end)
+                                .child(crate::shared::ui::click_target())
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     let remembered = end_remember.get();
@@ -249,6 +251,7 @@ impl Workspace {
                         .child(
                             Button::new("remote-close-cancel")
                                 .label(cancel)
+                                .child(crate::shared::ui::click_target())
                                 .on_click(move |_, window, cx| window.close_dialog(cx)),
                         ),
                 )

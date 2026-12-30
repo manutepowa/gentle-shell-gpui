@@ -98,6 +98,7 @@ impl Workspace {
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| this.open_remote_access(window, cx)))
+                .child(ui::click_target())
                 .child(ui::chip(label, ui::info()))
                 .test_support()
                 .into_any_element(),
@@ -847,6 +848,7 @@ impl Render for Workspace {
                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                         this.open_app_updates(window, cx)
                                                     }))
+                                                    .child(ui::click_target())
                                                     .child(ui::chip(label, ui::accent()))
                                                     .test_support(),
                                             )
@@ -1268,8 +1270,13 @@ impl Render for Workspace {
             .relative()
             .size_full()
             .on_action(cx.listener(Self::on_toggle_floating_terminal))
+            .on_action(cx.listener(|this, _: &ClickHints, window, cx| {
+                this.click_hints.start(window, cx);
+                cx.notify();
+            }))
             .child(workspace)
             .children(self.render_floating_terminal(cx))
+            .children(self.click_hints.overlay())
     }
 }
 

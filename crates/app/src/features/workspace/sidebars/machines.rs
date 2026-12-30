@@ -373,6 +373,7 @@ impl Workspace {
             Some((owner, item)) => Self::drag_machine_item(d, owner, item, title),
             None => d,
         })
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener(move |this, _, window, cx| {
             let attach = this.relay_terminal(pane, cx).and_then(|(owner, terminal)| {
                 if !terminal.can_reattach() {
@@ -570,6 +571,9 @@ impl Workspace {
             .when(!self.popups_open(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
+            .when(!self.searching(cx), |d| {
+                d.child(crate::shared::ui::click_target())
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 // A search shows it open whatever its fold, kept for after.
                 if this.searching(cx) {
@@ -718,6 +722,7 @@ impl Workspace {
             .when(!self.popups_open(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected_machine = match this.selected_machine.take() {
                     Some(was) if was == fingerprint => None,
@@ -740,6 +745,9 @@ impl Workspace {
                     .h(rems(ROW / 16.))
                     .px_1()
                     .cursor_pointer()
+                    .when(!self.searching(cx), |d| {
+                        d.child(crate::shared::ui::click_target())
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         // A search shows it open whatever its fold, kept for after.
@@ -932,6 +940,7 @@ impl Workspace {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.fold_machines(&machines, fold, cx)
@@ -956,6 +965,7 @@ impl Workspace {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_remote_access(window, cx)
@@ -998,6 +1008,7 @@ impl Workspace {
         )
         .debug_selector(|| "detached-relay-terminal".into())
         .map(|d| Self::drag_machine_item(d, dragged.0, dragged.1, label))
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_relay_terminal(
                 &fingerprint,
@@ -1060,6 +1071,7 @@ impl Workspace {
                     .hover(|d| d.bg(ui::surface_hover()).text_color(ui::fg()))
                     .tooltip(move |window, cx| Tooltip::new(close_tip.clone()).build(window, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         end(this, window, cx);
@@ -1153,6 +1165,7 @@ impl Workspace {
             .when(!self.popups_open(), |d| {
                 d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.on_open_remote_session(&remote::OpenSession(at.clone()), window, cx)
             }))
@@ -1202,6 +1215,7 @@ impl Workspace {
                     .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
                     .tooltip(move |window, cx| Tooltip::new(close_tip.clone()).build(window, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |_, _, window, cx| {
                         cx.stop_propagation();
                         if let Err(why) = remote::close_session(&machine, &session, None, cx) {

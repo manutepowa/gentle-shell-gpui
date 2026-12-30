@@ -264,6 +264,7 @@ impl HistoryView {
             .child(
                 h_flex()
                     .id("git-history-change-folder")
+                    .child(ui::click_target())
                     .role(Role::Button)
                     .aria_label(language::text(cx, "history.change_folder"))
                     .flex_1()
@@ -474,6 +475,7 @@ impl HistoryView {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&self.filter).appearance(false).xsmall()),
             );
 
@@ -735,6 +737,7 @@ impl HistoryView {
                 .child(
                     div()
                         .flex_1()
+                        .child(crate::shared::ui::click_target())
                         .child(Input::new(input).appearance(false).small()),
                 )
         };
@@ -1030,6 +1033,7 @@ impl HistoryView {
                 .aria_label(language::text(cx, "history.row.earlier"))
                 .cursor_pointer()
                 .hover(|s| s.bg(ui::surface_hover()))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|this, _, _, cx| this.load_earlier(cx)))
                 .child(
                     self.graph_cell(RowGraph::earlier(), lanes)
@@ -1277,6 +1281,7 @@ impl HistoryView {
             .cursor_pointer()
             .when(selected, |d| d.bg(ui::raised()))
             .when(!selected, |d| d.hover(|s| s.bg(ui::surface_hover())))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.select(hash.clone(), cx)))
             .tooltip(move |_, cx| cx.new(|_| card.clone()).into())
             .context_menu(menu)
@@ -1837,6 +1842,7 @@ impl HistoryView {
             .rounded_md()
             .cursor_pointer()
             .hover(|s| s.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(
                 cx.listener(move |this, _, window, cx| {
                     this.open_file_diff(path.clone(), window, cx)

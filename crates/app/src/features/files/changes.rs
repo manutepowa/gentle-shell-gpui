@@ -819,9 +819,11 @@ impl ChangesView {
                 .title(title.clone())
                 .description(why.clone())
                 .child(
-                    div()
-                        .pt_2()
-                        .child(ui::field().child(Input::new(&input).appearance(false).small())),
+                    div().pt_2().child(
+                        ui::field()
+                            .child(crate::shared::ui::click_target())
+                            .child(Input::new(&input).appearance(false).small()),
+                    ),
                 )
                 .ok_text(stash.clone())
                 .show_cancel(true)
@@ -1167,6 +1169,7 @@ impl ChangesView {
                     d.child(div().flex_none().w(rems(STATUS_COLUMN / 16.)))
                 }
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(group, cx)))
             .test_support()
             .into_any_element()
@@ -1293,6 +1296,7 @@ impl ChangesView {
                     .text_color(ui::faint())
                     .child(count.to_string()),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.collapsed.remove(&key) {
                     this.collapsed.insert(key.clone());
@@ -1497,6 +1501,7 @@ impl ChangesView {
                     cx.notify();
                 }
             }))
+            .child(crate::shared::ui::click_target())
             .on_click(
                 cx.listener(move |this, _, window, cx| this.open_entry(&path, group, window, cx)),
             )
@@ -1633,6 +1638,7 @@ impl ChangesView {
                 .py_1()
                 .track_scroll(&self.scroll),
             )
+            .child(ui::focus_target(self.focus.clone()))
             .vertical_scrollbar(&self.scroll)
             .map(|list| {
                 crate::shared::keyboard_scroll::surface(
@@ -1840,6 +1846,7 @@ impl ChangesView {
                                     .flex_1()
                                     .min_w_0()
                                     .text_size(rems(13. / 16.))
+                                    .child(crate::shared::ui::click_target())
                                     .child(Input::new(&self.summary).appearance(false).small()),
                             )
                             .child(
@@ -1861,6 +1868,7 @@ impl ChangesView {
                         div()
                             .text_size(rems(12.5 / 16.))
                             .text_color(ui::muted())
+                            .child(crate::shared::ui::click_target())
                             .child(Textarea::new(&self.description).appearance(false).small()),
                     ),
             )

@@ -461,7 +461,7 @@ pub fn bind_keys(cx: &mut App) -> Vec<String> {
 
 /// The user's keymap as last read, so the command key setting binds the
 /// keys again without reading the file.
-struct LoadedKeymap(keymap::Keymap);
+pub(crate) struct LoadedKeymap(keymap::Keymap);
 
 impl Global for LoadedKeymap {}
 
@@ -692,6 +692,7 @@ crate::app::shortcuts::define_shortcuts! {
     ("Workspaces & tabs", "Focus next pane (alternative)", "f6", FocusNextPane, None),
     #[cfg(not(target_os = "macos"))]
     ("Workspaces & tabs", "Focus previous pane (alternative)", "shift-f6", FocusPrevPane, None),
+    ("Navigation", "Click hints", "ctrl-f", workspace::ClickHints, None),
     ("Navigation", "Toggle Files sidebar", command("cmd-b", "ctrl-b"), ToggleSidebar, None),
     ("Workspaces & tabs", "Go to tab 1", command("cmd-1", "ctrl-1"), ActivateTab1, None),
     ("Workspaces & tabs", "Go to tab 2", command("cmd-2", "ctrl-2"), ActivateTab2, None),

@@ -992,7 +992,10 @@ impl Workspace {
             })
             .when(!renaming, |d| {
                 let (machine, root) = (machine.clone(), root.clone());
-                d.on_click(cx.listener(move |this, _, _, cx| {
+                d.when(!self.searching(cx), |d| {
+                    d.child(crate::shared::ui::click_target())
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
                     // A search shows it open whatever its fold, kept for after.
                     if !this.searching(cx) {
                         this.toggle_machine_space(&machine, &root, cx)
@@ -1077,6 +1080,7 @@ impl Workspace {
                         })
                         // As a local workspace's +: the menu opens on the
                         // mouse down; a screen reader's click presses it.
+                        .child(crate::shared::ui::click_target())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1446,6 +1450,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(Self::cancel_machine_space_rename))
+            .child(crate::shared::ui::click_target())
             .child(Input::new(&rename.input).appearance(false).xsmall())
             .into_any_element()
     }

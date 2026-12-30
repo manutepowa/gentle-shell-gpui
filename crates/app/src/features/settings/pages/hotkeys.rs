@@ -36,6 +36,7 @@ pub(super) fn render(view: &SettingsView, cx: &App) -> Div {
                     div()
                         .flex_1()
                         .min_w_0()
+                        .child(crate::shared::ui::click_target())
                         .child(Input::new(&view.shortcut_search).appearance(false).small()),
                 ),
         )

@@ -150,7 +150,10 @@ impl SessionsView {
         let (rename_target, delete_target) = (target.clone(), target.clone());
         let (rename_title, delete_title) = (title.clone(), title.clone());
         let row = h_flex()
-            .id(("session-row", ix))
+            .id(SharedString::from(format!(
+                "session-row-{:?}",
+                target.key()
+            )))
             .role(Role::ListBoxOption)
             .aria_label(title.clone())
             .aria_selected(current)
@@ -164,6 +167,9 @@ impl SessionsView {
             .cursor_pointer()
             .when(current, |d| d.bg(ui::raised()))
             .when(!current, |d| d.hover(|d| d.bg(ui::surface_hover())))
+            .when(self.renaming.is_none(), |d| {
+                d.child(crate::shared::ui::click_target())
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.renaming.is_none() {
                     this.open_target(&target, cx)
@@ -230,9 +236,13 @@ impl SessionsView {
                                             this.finish_rename(false, window, cx)
                                         }))
                                         .child(
-                                            div().flex_1().min_w_0().child(
-                                                Input::new(&input).appearance(false).small(),
-                                            ),
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(ui::click_target_for(input.focus_handle(cx)))
+                                                .child(
+                                                    Input::new(&input).appearance(false).small(),
+                                                ),
                                         )
                                         .child(
                                             ui::key_button("session-rename-enter", "↵")
@@ -465,6 +475,7 @@ impl Render for SessionsView {
                     .flex_1()
                     .min_w_0()
                     .child(Icon::new(IconName::Search).small().text_color(ui::faint()))
+                    .child(ui::click_target_for(self.filter.focus_handle(cx)))
                     .child(Input::new(&self.filter).appearance(false).small()),
             )
             .child(ui::segmented_icons(

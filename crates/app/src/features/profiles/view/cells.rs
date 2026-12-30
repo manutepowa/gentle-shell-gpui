@@ -246,6 +246,7 @@ impl ProfilesView {
                                     .text_color(ui::accent_icon()),
                             )
                         })
+                        .child(crate::shared::ui::click_target())
                         .on_click(move |_, _, cx| {
                             let _ = weak.update(cx, |this, cx| {
                                 this.effort_menu = None;
@@ -319,7 +320,12 @@ impl ProfilesView {
                 )
                 .tooltip(language::text(cx, "profiles.cell.fast_tip"))
                 .disabled(self.busy)
-                .on_click(cx.listener(move |this, on: &bool, _, cx| this.set_fast(&key, *on, cx))),
+                .on_click(cx.listener(move |this, on: &bool, _, cx| this.set_fast(&key, *on, cx)))
+                .map(|switch| {
+                    div()
+                        .when(!self.busy, |d| d.child(crate::shared::ui::click_target()))
+                        .child(switch)
+                }),
         )
         .into_any_element()
     }

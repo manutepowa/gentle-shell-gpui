@@ -1248,6 +1248,12 @@ impl FileView {
                 )
             })
             .child(view.px_6().py_4())
+            .child(ui::focus_target(if md.mode == MdMode::Split {
+                // The pane redirects focus to the editor in Split mode.
+                md.preview.read(cx).focus_handle().clone()
+            } else {
+                pane.0.clone()
+            }))
     }
 
     fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1748,12 +1754,18 @@ impl Render for FileView {
             Body::Code(editor) => {
                 let read_only = self.remote.is_some();
                 let code = || {
-                    Editor::new(editor)
-                        .readonly(read_only)
-                        .appearance(false)
-                        .font_family(ui::mono())
-                        .text_size(ui::code_rems(12.5))
+                    div()
+                        .relative()
                         .size_full()
+                        .child(
+                            Editor::new(editor)
+                                .readonly(read_only)
+                                .appearance(false)
+                                .font_family(ui::mono())
+                                .text_size(ui::code_rems(12.5))
+                                .size_full(),
+                        )
+                        .child(ui::focus_target(editor.focus_handle(cx)))
                 };
                 match self.markdown.as_ref() {
                     Some(md) if md.mode == MdMode::Preview => {
@@ -1777,14 +1789,20 @@ impl Render for FileView {
                     _ => code().into_any_element(),
                 }
             }
-            Body::Diff(state) => Diff::new(state)
-                .header_visible(false)
-                .hover_highlight(DiffHoverHighlight::Line)
-                // Side by side, each side wraps to its half of the pane:
-                // unwrapped, the widest line sets both columns and pushes
-                // the new side out of view.
-                .soft_wrap(self.diff_wraps())
+            Body::Diff(state) => div()
+                .relative()
                 .size_full()
+                .child(
+                    Diff::new(state)
+                        .header_visible(false)
+                        .hover_highlight(DiffHoverHighlight::Line)
+                        // Side by side, each side wraps to its half of the pane:
+                        // unwrapped, the widest line sets both columns and pushes
+                        // the new side out of view.
+                        .soft_wrap(self.diff_wraps())
+                        .size_full(),
+                )
+                .child(ui::focus_target(state.focus_handle(cx)))
                 .into_any_element(),
             Body::Notice {
                 icon,
@@ -3137,6 +3155,56 @@ Binary files a/logo.png and b/logo.png differ
         assert!(data_image("data:text/plain;base64,aGVsbG8=").is_none());
         assert!(data_image("data:image/png;base64,not*base64").is_none());
         assert!(data_image("https://example.com/logo.png").is_none());
+    }
+
+    #[gpui::test]
+    fn click_hints_focus_the_split_markdown_text_without_moving_the_caret(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::features::click_hints::Hints;
+        use crate::shared::ui;
+
+        cx.update(gpui_kit::init);
+        let dir = temp_dir("split-focus");
+        let path = dir.join("notes.md");
+        fs::write(&path, "# Title\n\nBody\n").unwrap();
+        let (view, cx) = cx.add_window_view(move |window, cx| {
+            let mut view = super::FileView::open(path, window, cx);
+            // Avoid changing the last-used mode for other windows.
+            view.markdown.as_mut().unwrap().mode = super::MdMode::Split;
+            view.focus_body(window, cx);
+            view
+        });
+        cx.run_until_parked();
+        let (editor, preview) = view.read_with(cx, |view, cx| {
+            let super::Body::Code(editor) = &view.body else {
+                panic!("expected a Markdown editor");
+            };
+            let preview = &view.markdown.as_ref().unwrap().preview;
+            (editor.clone(), preview.read(cx).focus_handle().clone())
+        });
+        editor.update(cx, |state, cx| {
+            state.set_selected_range_with_direction(2..7, true, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            // The preview is the right-hand viewport of the split.
+            let bounds = ui::click_targets(window, cx)
+                .into_iter()
+                .filter_map(|target| target.upgrade())
+                .filter(|target| matches!(target.action, ui::HintAction::Focus(_)))
+                .map(|target| target.hitbox.borrow().bounds)
+                .max_by_key(|bounds| bounds.left())
+                .expect("split preview hint");
+            Hints::focus_panel(bounds, window, cx);
+        });
+        cx.run_until_parked();
+        let _ = fs::remove_dir_all(&dir);
+        cx.update(|window, cx| {
+            assert!(preview.is_focused(window), "preview text must own focus");
+            assert_eq!(editor.read(cx).selected_range(), 2..7);
+            assert!(editor.read(cx).is_selection_reversed());
+        });
     }
 
     #[test]

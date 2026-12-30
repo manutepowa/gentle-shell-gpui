@@ -1141,6 +1141,26 @@ fn the_agent_card_draws_the_whole_model_id(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn click_hints_switch_between_agents_panes(cx: &mut TestAppContext) {
+    let (view, cx) = open(&[], cx);
+    view.update(cx, |view, cx| view.open_agents_panel(AgentsTab::Agents, cx));
+    cx.run_until_parked();
+    let list_focus = cx.update(|window, cx| window.focused(cx).unwrap());
+    for name in ["agents-detail", "agents-left"] {
+        let bounds = cx.debug_bounds(name).expect("agents pane");
+        cx.update(|window, cx| {
+            crate::features::click_hints::Hints::focus_panel(bounds, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert!(window.focused(cx).is_some());
+            assert_eq!(list_focus.is_focused(window), name == "agents-left");
+        });
+        view.read_with(cx, |v, _| assert!(v.agents_panel.tab == AgentsTab::Agents));
+    }
+}
+
 /// The detail pane takes the width it declares in the Agents window: the
 /// detail and its model line span the pane instead of shrinking to the
 /// width of their content (issue #1485).

@@ -469,6 +469,9 @@ impl ProfilesView {
             // ↑/↓/Enter/Esc in the open picker beat its focused search field
             // and the workspace's Esc, which would close the whole screen.
             cx.intercept_keystrokes(move |event, window, cx| {
+                if window.default_prevented() {
+                    return;
+                }
                 let consumed = weak
                     .update(cx, |this, cx| {
                         this.model_menu_key(&event.keystroke, window, cx)

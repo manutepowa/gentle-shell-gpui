@@ -228,6 +228,18 @@ pub(super) fn switch(
     id: impl Into<ElementId>,
     on: bool,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let id = id.into();
+    div()
+        .id(id.clone())
+        .child(crate::shared::ui::click_target())
+        .child(switch_control(id, on, on_change))
+}
+
+pub(super) fn switch_control(
+    id: impl Into<ElementId>,
+    on: bool,
+    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> Switch {
     Switch::new(id)
         .checked(on)
@@ -311,11 +323,18 @@ pub(super) fn actions() -> Div {
 /// A text field in the app's frame (`ui::field`): the well, the input
 /// border, the same height everywhere; outlined in the danger color while
 /// `invalid`. Pass an `Input::new(..).appearance(false)`.
+#[track_caller]
 pub(super) fn field(input: impl IntoElement, invalid: bool) -> Div {
     ui::field()
         .w_full()
         .when(invalid, |d| d.border_color(ui::danger()))
-        .child(div().flex_1().min_w_0().child(input))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(crate::shared::ui::click_target())
+                .child(input),
+        )
 }
 
 pub(super) fn or_dash(value: &Option<String>, fallback: &str) -> String {

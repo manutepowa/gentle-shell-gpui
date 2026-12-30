@@ -656,6 +656,7 @@ impl PanelView {
                 .mx_3()
                 .my_1()
                 .child(Icon::new(IconName::Plus).xsmall().text_color(ui::faint()))
+                .child(crate::shared::ui::click_target())
                 .child(Input::new(&edit.input).appearance(false).xsmall())
                 .into_any_element(),
             _ => h_flex()
@@ -672,6 +673,7 @@ impl PanelView {
                 .role(Role::Button)
                 .aria_label(add_label.clone())
                 .child(add_label)
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|this, _, window, cx| this.start_add_item(window, cx)))
                 .test_support()
                 .into_any_element(),
@@ -880,6 +882,7 @@ impl PanelView {
             .when(!locked, |d| d.cursor_pointer())
             .child(Icon::new(icon).small().text_color(color))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when(!locked, |d| d.child(crate::shared::ui::click_target()))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_item(&toggle_id, cx)))
             .role(Role::CheckBox)
             .aria_label(label.clone())
@@ -917,6 +920,7 @@ impl PanelView {
                 .flex_1()
                 .h(rems(26. / 16.))
                 .border_color(ui::accent().opacity(0.6))
+                .child(crate::shared::ui::click_target())
                 .child(Input::new(&edit.input).appearance(false).xsmall())
                 .into_any_element(),
             None => h_flex()
@@ -972,6 +976,7 @@ impl PanelView {
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
+                .child(crate::shared::ui::click_target())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
         let skip_tip = if item.status == Status::Skipped {
@@ -1066,6 +1071,7 @@ impl PanelView {
                         .group_hover("genui-item", |d| d.opacity(1.))
                         .when(selected, |d| d.opacity(1.))
                         .child(Icon::new(IconName::GripVertical).xsmall())
+                        .child(crate::shared::ui::click_target())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1085,6 +1091,7 @@ impl PanelView {
                     .child(p)
             }))
             .child(actions)
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 window.focus(&this.focus, cx);
                 if event.click_count() >= 2 {
@@ -1117,6 +1124,7 @@ impl PanelView {
                         .mr_3()
                         .my_1()
                         .child(Icon::new(IconName::Plus).xsmall().text_color(ui::faint()))
+                        .child(crate::shared::ui::click_target())
                         .child(Input::new(&edit.input).appearance(false).xsmall()),
                 )
                 .into_any_element(),

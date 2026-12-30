@@ -134,6 +134,7 @@ impl SessionView {
                         .text_color(ui::fg())
                         .child(preview),
                 )
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.pick_history_prompt(picked.clone(), window, cx);
                 }))
@@ -173,7 +174,9 @@ impl SessionView {
                                 })),
                         ),
                 )
-                .child(ui::search_well(&self.history_search))
+                .child(
+                    ui::search_well(&self.history_search).child(crate::shared::ui::click_target()),
+                )
                 .child(
                     div()
                         .relative()

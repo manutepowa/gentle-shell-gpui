@@ -536,6 +536,7 @@ impl CommandCenter {
         let field = div()
             .debug_selector(|| "command-center-message".into())
             .min_w_0()
+            .child(crate::shared::ui::click_target())
             .child(
                 Textarea::new(&self.message)
                     .appearance(false)

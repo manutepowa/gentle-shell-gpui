@@ -536,6 +536,7 @@ impl DiagramView {
                     .truncate()
                     .cursor(CursorStyle::PointingHand)
                     .hover(move |d| d.border_color(tone))
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -684,6 +685,7 @@ impl DiagramView {
                                 .h(rems(30. / 16.))
                                 .bg(ui::popover_bg())
                                 .border_color(ui::accent().opacity(0.6))
+                                .child(crate::shared::ui::click_target())
                                 .child(Input::new(&rename.input).appearance(false).small()),
                         ),
                 );
@@ -809,6 +811,7 @@ impl DiagramView {
                 CursorStyle::OpenHand
             })
             .hover(move |d| d.bg(look::hover_fill(tone)))
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -863,6 +866,7 @@ impl DiagramView {
                         .role(Role::Link)
                         .aria_label(code_ref.text())
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.stop_propagation();
                             cx.emit(DiagramEvent::OpenRef(code_ref.clone()));
@@ -988,6 +992,7 @@ impl DiagramView {
                 .shadow_sm()
                 .overflow_hidden()
                 .cursor(CursorStyle::PointingHand)
+                .child(crate::shared::ui::click_target())
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -1063,6 +1068,7 @@ impl DiagramView {
                         .flex_1()
                         .min_w_0()
                         .h(rems(26. / 16.))
+                        .child(crate::shared::ui::click_target())
                         .child(Input::new(note).appearance(false).xsmall())
                         .into_any_element(),
                     (None, None) => div()
@@ -1076,6 +1082,7 @@ impl DiagramView {
                         .role(Role::Button)
                         .aria_label(language::text(cx, "genui.diagram.add_note"))
                         .child(language::text(cx, "genui.diagram.add_note"))
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.note_input(window, cx);
                             if let Some(note) = &this.note {

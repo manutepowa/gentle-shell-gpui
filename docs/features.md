@@ -49,6 +49,18 @@ The app does not reimplement Gentle Shell. Each tab starts `gentle-shell --mode 
 
 ## Your workspace
 
+### Click hints (Ctrl+F)
+
+Press **Ctrl+F**, even with a terminal focused, and type the letters on a
+label (A S D F G H J K L). Each letter narrows the choices. The last letter
+activates the label. **Esc** cancels without moving focus.
+
+- **Focus** (outlined label): send the next keys to a panel without clicking
+  a row or moving the selection. A subtle border marks the focused panel.
+- **Click** (filled label): click the control. If it opens a menu or editor,
+  that menu or editor keeps focus.
+
+
 <a id="command-center"></a>
 
 ### Command center (⌘⇧H) — Every agent in one place

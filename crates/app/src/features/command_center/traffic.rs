@@ -1135,6 +1135,7 @@ impl CommandCenter {
         let line = ui::tab_stop(line.role(Role::Button))
             .cursor_pointer()
             .hover(|line| line.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.pressed() {
                     this.choose_to(Some(to.clone()), window, cx);

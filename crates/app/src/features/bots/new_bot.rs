@@ -405,6 +405,7 @@ impl Render for NewBotSheet {
             .child(
                 ui::field()
                     .debug_selector(|| "new-bot-name".into())
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&self.name).appearance(false).small()),
             )
             .child(caption(
@@ -436,6 +437,7 @@ impl Render for NewBotSheet {
                             .tooltip(move |window, cx| {
                                 ui::tooltip(folder_tip.clone()).build(window, cx)
                             })
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(|this, _, _, cx| this.browse(cx)))
                             .child(
                                 div()
@@ -469,6 +471,7 @@ impl Render for NewBotSheet {
                     .border_1()
                     .border_color(ui::input())
                     .debug_selector(|| "new-bot-instructions".into())
+                    .child(crate::shared::ui::click_target())
                     .child(Textarea::new(&self.instructions).appearance(false)),
             )
             .children(error)

@@ -84,6 +84,7 @@ impl ProfilesView {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(&self.profile_search).appearance(false).small()),
             )
             .when(searching, |d| {
@@ -206,6 +207,7 @@ impl ProfilesView {
             .focus_visible(|s| s.border_color(ui::petal()))
             .cursor_pointer()
             .hover(|s| s.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.fold(group.word.clone(), open, cx)))
             .child(div().flex_1())
             .child(
@@ -255,6 +257,7 @@ impl ProfilesView {
             .cursor_pointer()
             .hover(|s| s.bg(ui::surface_hover()))
             .when(selected, |d| d.bg(ui::accent().opacity(0.12)))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.selected.as_deref() == Some(target.as_str()) {
                     this.library.editing = true;

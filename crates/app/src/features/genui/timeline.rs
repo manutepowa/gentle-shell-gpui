@@ -467,6 +467,7 @@ impl PanelView {
                     .cursor_pointer()
                     .when(picked, |d| d.bg(ui::accent().opacity(0.10)))
                     .hover(|d| d.bg(ui::surface_hover()))
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -659,6 +660,7 @@ impl PanelView {
             .w(px(bar.w * scale))
             .h(px(bar.h * scale))
             .cursor(CursorStyle::OpenHand)
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(MouseButton::Left, press(Grip::Move));
         if t.milestone {
             return base.rounded_full().child(link).into_any_element();

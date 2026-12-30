@@ -326,6 +326,7 @@ impl ForkView {
                 })
                 .when(!creating, |d| {
                     d.cursor_pointer()
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.selected = Some(id.clone());
                             cx.notify();
@@ -435,6 +436,7 @@ impl Render for ForkView {
                         .child(
                             ui::field()
                                 .child(Icon::new(IconName::Search).small().text_color(ui::faint()))
+                                .child(crate::shared::ui::click_target())
                                 .child(Input::new(&self.filter).appearance(false).small()),
                         )
                         .child(div().text_xs().text_color(ui::muted()).child(hint))

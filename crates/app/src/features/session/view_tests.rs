@@ -333,8 +333,8 @@ struct AgentsHost {
 }
 
 impl Render for AgentsHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let overlay = SessionView::agents_overlay(&self.session, cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let overlay = SessionView::agents_overlay(&self.session, window, cx);
         div()
             .relative()
             .size_full()
@@ -581,8 +581,8 @@ struct DockHost {
 }
 
 impl Render for DockHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let overlay = SessionView::agents_overlay(&self.session, cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let overlay = SessionView::agents_overlay(&self.session, window, cx);
         div()
             .relative()
             .size_full()
@@ -666,6 +666,113 @@ fn answer(view: &Entity<SessionView>, cx: &mut VisualTestContext, data: Value) {
         cx.notify();
     });
     cx.run_until_parked();
+}
+
+fn panel_keys(view: &Entity<SessionView>, cx: &mut VisualTestContext) {
+    view.update(cx, |v, cx| v.enable_test_composer(cx));
+    cx.update(|_, cx| crate::app::bind_keys_from(gentle_core::keymap::Keymap::default(), cx));
+    view.update_in(cx, |v, window, cx| v.focus_composer(window, cx));
+    cx.run_until_parked();
+    cx.simulate_input("draft");
+    assert_eq!(composer_text(view, cx), "draft");
+}
+
+#[gpui::test]
+fn agents_keys_open_jobs_and_cycle_tabs_without_editing_the_draft(cx: &mut TestAppContext) {
+    let (view, cx) = three_jobs(cx);
+    panel_keys(&view, cx);
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-shift-j"
+    } else {
+        "ctrl-shift-j"
+    });
+    assert!(!drawn(cx, "agents-overlay"));
+    cx.simulate_keystrokes("alt-shift-.");
+    assert!(drawn(cx, "job-row-job-new"));
+    cx.simulate_keystrokes("right");
+    assert!(drawn(cx, "agents-detail"));
+    view.read_with(cx, |v, _| assert!(v.agents_panel.tab == AgentsTab::Agents));
+    let list_focus = cx.update(|window, cx| window.focused(cx).unwrap());
+    click(cx, "agents-detail");
+    cx.update(|window, _| assert!(!list_focus.is_focused(window)));
+    cx.simulate_keystrokes("right");
+    assert!(drawn(cx, "agents-left"));
+    cx.update(|window, _| assert!(list_focus.is_focused(window), "tab should focus its list"));
+    view.read_with(cx, |v, _| {
+        assert!(v.agents_panel.tab == AgentsTab::Activity)
+    });
+    cx.simulate_keystrokes("left left");
+    assert!(drawn(cx, "job-row-job-new"));
+    cx.simulate_keystrokes("escape");
+    assert!(!drawn(cx, "agents-overlay"));
+    cx.update(|window, cx| assert!(view.read(cx).keyboard_target(cx).is_focused(window)));
+    cx.simulate_input("x");
+    assert_eq!(composer_text(&view, cx), "draftx");
+}
+
+// Linux GPUI folds Shift into the punctuation produced by the layout.
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn agents_keys_open_jobs_with_shifted_period_on_us_and_spanish_layouts(cx: &mut TestAppContext) {
+    let (view, cx) = three_jobs(cx);
+    panel_keys(&view, cx);
+    for key in ["alt->", "alt-:"] {
+        cx.simulate_keystrokes(key);
+        assert!(drawn(cx, "job-row-job-new"), "{key}");
+        cx.simulate_keystrokes("escape");
+        assert!(!drawn(cx, "agents-overlay"));
+    }
+    assert_eq!(composer_text(&view, cx), "draft");
+}
+
+#[gpui::test]
+fn agents_keys_choose_a_job_in_display_order_and_toggle_its_output(cx: &mut TestAppContext) {
+    let (view, cx) = three_jobs(cx);
+    panel_keys(&view, cx);
+    view.update(cx, |v, cx| v.open_agents_panel(AgentsTab::Jobs, cx));
+    assert!(drawn(cx, "job-row-job-new"));
+    cx.simulate_keystrokes("down down up enter");
+    assert!(drawn(cx, "job-output"));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.desktop.output().job().unwrap().id, "job-mid")
+    });
+    cx.simulate_keystrokes("enter");
+    assert!(!drawn(cx, "job-output"));
+    assert_eq!(composer_text(&view, cx), "draft");
+    assert_eq!(sent_prompts(&view, cx), 0);
+}
+
+#[gpui::test]
+fn agents_keys_choose_a_helper_and_open_its_activity(cx: &mut TestAppContext) {
+    let (view, cx) = agents_host(cx);
+    panel_keys(&view, cx);
+    view.update(cx, |v, cx| {
+        let activity = json!({
+            "schema": gentle_core::activity::SCHEMA,
+            "tasks": [
+                {"summary": {"id": "t1", "agent": "scout", "status": "done"}},
+                {"summary": {"id": "t2", "agent": "worker", "status": "done"},
+                 "thread": {"items": [{"kind": "text", "text": "Second answer"}]}}
+            ],
+        });
+        v.activity.agents = gentle_core::activity::parse(&[activity.to_string()]);
+        cx.notify();
+    });
+    let toggle = if cfg!(target_os = "macos") {
+        "cmd-shift-a"
+    } else {
+        "ctrl-shift-a"
+    };
+    cx.simulate_keystrokes(toggle);
+    assert!(drawn(cx, "agents-overlay"));
+    cx.simulate_keystrokes("down enter");
+    assert!(drawn(cx, "agent-thread"));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.agents_panel.selected.as_deref(), Some("t2"))
+    });
+    cx.simulate_keystrokes(toggle);
+    assert!(!drawn(cx, "agents-overlay"));
+    assert_eq!(composer_text(&view, cx), "draft");
 }
 
 #[gpui::test]
@@ -1032,6 +1139,26 @@ fn the_agent_card_draws_the_whole_model_id(cx: &mut TestAppContext) {
         model.size.width,
         card.size.width
     );
+}
+
+#[gpui::test]
+fn click_hints_switch_between_agents_panes(cx: &mut TestAppContext) {
+    let (view, cx) = open(&[], cx);
+    view.update(cx, |view, cx| view.open_agents_panel(AgentsTab::Agents, cx));
+    cx.run_until_parked();
+    let list_focus = cx.update(|window, cx| window.focused(cx).unwrap());
+    for name in ["agents-detail", "agents-left"] {
+        let bounds = cx.debug_bounds(name).expect("agents pane");
+        cx.update(|window, cx| {
+            crate::features::click_hints::Hints::focus_panel(bounds, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert!(window.focused(cx).is_some());
+            assert_eq!(list_focus.is_focused(window), name == "agents-left");
+        });
+        view.read_with(cx, |v, _| assert!(v.agents_panel.tab == AgentsTab::Agents));
+    }
 }
 
 /// The detail pane takes the width it declares in the Agents window: the

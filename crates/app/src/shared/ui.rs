@@ -27,6 +27,111 @@ use gpui_kit::{
 
 use crate::shared::themes::{self, Glass, Theme, mix};
 
+// GPUI keeps cached element state alive across frames and drops it when the
+// element disappears. Keep only weak references here, never a click handler.
+pub(crate) type ClickTarget = std::rc::Weak<ClickHit>;
+
+pub(crate) struct ClickHit {
+    pub hitbox: std::cell::RefCell<gpui_kit::Hitbox>,
+    pub action: HintAction,
+}
+
+#[derive(PartialEq)]
+pub(crate) enum HintAction {
+    Click(Option<gpui_kit::FocusHandle>),
+    Focus(gpui_kit::FocusHandle),
+}
+
+#[derive(Default)]
+struct ClickTargets(std::cell::RefCell<Vec<(gpui_kit::WindowId, ClickTarget)>>);
+impl gpui_kit::Global for ClickTargets {}
+
+pub(crate) fn click_targets(window: &Window, cx: &App) -> Vec<ClickTarget> {
+    let Some(targets) = cx.try_global::<ClickTargets>() else {
+        return Vec::new();
+    };
+    let id = window.window_handle().window_id();
+    targets
+        .0
+        .borrow()
+        .iter()
+        .filter(|(owner, target)| *owner == id && target.strong_count() != 0)
+        .map(|(_, target)| target.clone())
+        .collect()
+}
+
+/// Add as a child of an enabled clickable element. Normal hitboxes don't
+/// block the parent's mouse listeners or claim keyboard focus.
+#[track_caller]
+pub(crate) fn click_target() -> impl IntoElement {
+    click_marker(HintAction::Click(None))
+}
+
+/// Give hint activation the panel's existing keyboard destination when its
+/// mouse action doesn't move focus. Ordinary pointer clicks are unchanged.
+#[track_caller]
+pub(crate) fn click_target_for(focus: gpui_kit::FocusHandle) -> impl IntoElement {
+    click_marker(HintAction::Click(Some(focus)))
+}
+
+/// Add last on a fixed viewport, not inside the content that scrolls.
+#[track_caller]
+pub(crate) fn focus_target(focus: gpui_kit::FocusHandle) -> impl IntoElement {
+    click_marker(HintAction::Focus(focus))
+}
+
+#[track_caller]
+fn click_marker(action: HintAction) -> impl IntoElement {
+    use gpui_kit::{HitboxBehavior, canvas};
+    use std::{cell::RefCell, rc::Rc};
+
+    let site = std::panic::Location::caller();
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox, window, cx| {
+            if let HintAction::Focus(focus) = &action
+                && focus.is_focused(window)
+            {
+                window.paint_quad(gpui_kit::outline(
+                    bounds,
+                    petal().opacity(0.45),
+                    gpui_kit::BorderStyle::Solid,
+                ));
+            }
+            // Unkeyed siblings can share a call site. Include their painted origin
+            // so one row cannot replace another's hitbox or follow a scroll.
+            let origin = (u64::from(f32::from(bounds.origin.x).to_bits()) << 32)
+                | u64::from(f32::from(bounds.origin.y).to_bits());
+            window.with_id(site, |window| {
+                window.with_global_id(("click-target", origin).into(), |id, window| {
+                    window.with_element_state(id, |previous: Option<Rc<ClickHit>>, window| {
+                        // A replacement owner at the same origin invalidates old hints.
+                        let target = if let Some(target) = previous.filter(|t| t.action == action) {
+                            target.hitbox.replace(hitbox);
+                            target
+                        } else {
+                            let target = Rc::new(ClickHit {
+                                hitbox: RefCell::new(hitbox),
+                                action,
+                            });
+                            let mut targets = cx.default_global::<ClickTargets>().0.borrow_mut();
+                            if targets.len() == targets.capacity() {
+                                targets.retain(|(_, target)| target.strong_count() != 0);
+                            }
+                            targets
+                                .push((window.window_handle().window_id(), Rc::downgrade(&target)));
+                            target
+                        };
+                        ((), target)
+                    });
+                });
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 // ── Palette ────────────────────────────────────────────────────────────────
 
 /// Every UI role, resolved from a [`Theme`]. Surfaces are the theme's
@@ -1052,6 +1157,7 @@ pub fn key_button(id: impl Into<ElementId>, text: impl Into<SharedString>) -> St
         .role(Role::Button)
         .aria_label(text)
         .cursor_pointer()
+        .child(click_target())
         .hover(|d| d.text_color(fg()).border_color(petal().opacity(0.6)))
 }
 
@@ -1239,6 +1345,7 @@ pub fn picker_row(
         .py_1p5()
         .rounded(rems(ISLAND_ROW / 16.))
         .cursor_pointer()
+        .child(click_target())
         .hover(|s| s.bg(surface_hover()))
         .when(highlighted, |d| d.bg(surface_hover()))
         .children(icon.map(|icon| Icon::new(icon).xsmall().text_color(muted())))
@@ -1281,6 +1388,7 @@ pub fn option_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
         .py_2()
         .rounded_lg()
         .cursor_pointer()
+        .child(click_target())
         .text_size(rems(13. / 16.))
         .text_color(fg())
         .hover(|s| s.bg(surface_hover()))
@@ -1529,6 +1637,7 @@ fn segmented_options(
                 .rounded_md()
                 .border_1()
                 .cursor_pointer()
+                .child(click_target())
                 .text_xs()
                 .whitespace_nowrap()
                 // The chosen option stands on a raised chip edged with the
@@ -2179,6 +2288,7 @@ pub(crate) fn sidebar_section_tab(
         .justify_center()
         .rounded_md()
         .cursor_pointer()
+        .child(click_target())
         .when(active, |d| d.bg(surface_hover()))
         .when(!active, |d| d.hover(|s| s.bg(surface_hover().opacity(0.6))))
         .child(

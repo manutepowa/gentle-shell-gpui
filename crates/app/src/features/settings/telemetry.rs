@@ -15,7 +15,7 @@ use gpui_kit::*;
 use pi_rpc::desktop_rpc::{DesktopErrorCode, DesktopMethod, Telemetry, TelemetryToggle};
 
 use super::SettingsView;
-use super::layout::{Tone, actions, note, section, setting, switch};
+use super::layout::{Tone, actions, note, section, setting, switch_control};
 use crate::features::session::{ReadFailure, ReadOutcome, ReadRequest, ReadSupport, ReadTicket};
 use crate::shared::language;
 
@@ -317,12 +317,19 @@ impl SettingsView {
         // A locked policy is drawn inert: it is not clickable, and it is dimmed.
         let selector = match &drawing {
             Shown::Reported(row) => Some(
-                switch(
+                switch_control(
                     "usage-telemetry",
                     row.selected == Some(1),
                     cx.listener(|this, on: &bool, _, cx| this.set_telemetry(*on, cx)),
                 )
-                .disabled(row.locked),
+                .disabled(row.locked)
+                .map(|switch| {
+                    div()
+                        .when(!row.locked && !pending, |d| {
+                            d.child(crate::shared::ui::click_target())
+                        })
+                        .child(switch)
+                }),
             ),
             _ => None,
         };

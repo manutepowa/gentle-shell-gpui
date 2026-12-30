@@ -106,6 +106,7 @@ impl SessionView {
             .debug_selector(|| "profile-chip".into())
             .tooltip(tip)
             .child(Icon::new(IconName::Route).xsmall().flex_none())
+            .child(crate::shared::ui::click_target())
             .when(!narrow, |button| {
                 button
                     .child(

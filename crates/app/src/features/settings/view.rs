@@ -145,12 +145,14 @@ impl Render for SettingsView {
                                         .child(
                                             div()
                                                 .id("settings-body")
+                                                .track_focus(&self.body_focus)
                                                 .debug_selector(|| "settings-body".into())
                                                 .size_full()
                                                 .overflow_y_scroll()
                                                 .track_scroll(&self.body_scroll)
                                                 .child(body),
                                         )
+                                        .child(ui::focus_target(self.body_focus.clone()))
                                         .vertical_scrollbar(&self.body_scroll),
                                 ),
                         ),

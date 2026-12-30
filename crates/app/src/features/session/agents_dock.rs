@@ -60,6 +60,7 @@ impl SessionView {
                     .rounded_lg()
                     .cursor_pointer()
                     .hover(|d| d.bg(ui::surface_hover()))
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.show_dock_activity(Some(id.clone()), cx);
                     }))

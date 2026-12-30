@@ -65,6 +65,7 @@ impl SessionView {
             .text_color(ui::muted())
             .icon(Icon::new(effort_icon(&current)))
             .tooltip(effort_tip)
+            .child(crate::shared::ui::click_target())
             .when(!tiny, |b| b.label(name.clone()));
         let toggle = weak.clone();
         Popover::new("effort-popover")
@@ -444,6 +445,7 @@ fn effort_slider(
             .left(rems(left / 16.))
             .w(rems((right - left) / 16.))
             .cursor_pointer()
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 let _ = down.update(cx, |this, cx| this.set_thinking(pick.clone(), cx));
             })
@@ -490,6 +492,7 @@ fn effort_labels(cx: &App, levels: &[String], index: usize, weak: &WeakEntity<Se
                 .cursor_pointer()
                 .text_color(if i == index { ui::petal() } else { ui::faint() })
                 .hover(|s| s.text_color(ui::fg()))
+                .child(crate::shared::ui::click_target())
                 .on_click(move |_, _, cx| {
                     let _ = weak.update(cx, |this, cx| this.set_thinking(pick.clone(), cx));
                 })

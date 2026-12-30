@@ -1,7 +1,7 @@
 //! The Agents panel: Gentle Agents subagents for this session, Tern-style.
 
 use crate::shared::button::ActionButton;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -24,7 +24,6 @@ use super::view::{
 };
 use crate::shared::language;
 use crate::shared::ui;
-use crate::shared::ui::ScrollArea as _;
 use gentle_core::activity::{
     AgentTally, AgentTask, Progress, ProjectedProgress, Thread, ThreadItem, format_cost,
     helper_progress, is_active_status, known_cost,
@@ -340,6 +339,7 @@ pub struct AgentsPanel {
     pub tab: AgentsTab,
     pub filter: AgentsFilter,
     pub selected: Option<String>,
+    selected_job: Option<String>,
     /// The helper read from outside its tab ([`SessionView::read_subagent`]).
     pub(super) read_outside: Option<String>,
     /// What tells apart the helpers of the conversation it is of.
@@ -351,6 +351,23 @@ pub struct AgentsPanel {
     pub(crate) follow: Follow,
     /// The detail pane's scroll.
     pub(crate) detail_scroll: ScrollHandle,
+    list_scroll: ScrollHandle,
+    rendered_tab: Option<AgentsTab>,
+    panel_focus: OnceCell<FocusHandle>,
+    left_focus: OnceCell<FocusHandle>,
+    detail_focus: OnceCell<FocusHandle>,
+}
+
+/// The two columns scroll independently and keep their focus across redraws.
+fn agents_pane<T: 'static>(
+    pane: Stateful<Div>,
+    focus: &OnceCell<FocusHandle>,
+    scroll: &ScrollHandle,
+    cx: &mut Context<T>,
+) -> Stateful<Div> {
+    pane.track_focus(focus.get_or_init(|| cx.focus_handle()))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
 }
 
 /// The rendered Markdown of the thread the Activity tab shows: one state
@@ -832,8 +849,12 @@ pub(super) fn job_row(
                     .xsmall()
                     .text_color(ui::faint()),
                 )
+                .child(crate::shared::ui::click_target())
                 .on_click(move |_, _, cx| {
-                    let _ = view.update(cx, |this, cx| this.toggle_job_output(&id, cx));
+                    let _ = view.update(cx, |this, cx| {
+                        this.agents_panel.selected_job = Some(id.clone());
+                        this.toggle_job_output(&id, cx);
+                    });
                 })
                 .test_support()
                 .into_any_element()
@@ -1019,8 +1040,15 @@ impl SessionView {
         });
     }
 
+    pub(super) fn dismiss_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_agents(cx);
+        window.focus(&self.keyboard_target(cx), cx);
+    }
+
     pub(super) fn close_agents(&mut self, cx: &mut Context<Self>) {
         self.agents_panel.open = false;
+        self.agents_panel.rendered_tab = None;
+        self.agents_panel.selected_job = None;
         if !self.agents_dock.open {
             self._agents_ticker = Task::ready(());
         }
@@ -1191,11 +1219,122 @@ impl SessionView {
 
     /// Render the session-owned panel at the host's modal layer. Reading the
     /// owner here also makes its notifications invalidate the host render.
-    pub(crate) fn agents_overlay(session: &Entity<Self>, cx: &mut App) -> Option<AnyElement> {
+    pub(crate) fn agents_overlay(
+        session: &Entity<Self>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
         if !session.read(cx).agents_panel_open() {
             return None;
         }
-        session.update(cx, |session, cx| session.render_agents_panel(cx))
+        session.update(cx, |session, cx| {
+            // Only claim the list on entry or a tab transition. In particular,
+            // activity updates must not steal focus from the detail column.
+            let panel = &mut session.agents_panel;
+            let changed = panel.rendered_tab.replace(panel.tab) != Some(panel.tab);
+            let root = panel.panel_focus.get_or_init(|| cx.focus_handle());
+            if changed || root.is_focused(window) || !root.contains_focused(window, cx) {
+                window.focus(panel.left_focus.get_or_init(|| cx.focus_handle()), cx);
+            }
+            session.render_agents_panel(cx)
+        })
+    }
+
+    const AGENTS_TABS: [AgentsTab; 3] = [AgentsTab::Agents, AgentsTab::Activity, AgentsTab::Jobs];
+
+    fn select_agents_tab(&mut self, tab: AgentsTab, cx: &mut Context<Self>) {
+        self.agents_panel.tab = tab;
+        self.sync_subagent_thread(cx);
+        cx.notify();
+    }
+
+    fn cycle_agents_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let tabs = Self::AGENTS_TABS;
+        let current = tabs
+            .iter()
+            .position(|t| *t == self.agents_panel.tab)
+            .unwrap();
+        let next = (current as isize + delta).rem_euclid(tabs.len() as isize);
+        self.select_agents_tab(tabs[next as usize], cx);
+    }
+
+    // Keep the cursor on the same job as new rows arrive, independently
+    // of which job has its output expanded.
+    fn job_cursor(&self, jobs: &[JobRow]) -> usize {
+        let id = self
+            .agents_panel
+            .selected_job
+            .as_deref()
+            .or_else(|| self.desktop.output().job().map(|job| job.id.as_str()));
+        jobs.iter().position(|j| Some(j.id()) == id).unwrap_or(0)
+    }
+
+    fn move_agents_row(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let next = |index: usize, len: usize| {
+            index
+                .saturating_add_signed(delta)
+                .min(len.saturating_sub(1))
+        };
+        let row = match self.agents_panel.tab {
+            AgentsTab::Agents => {
+                let helpers = self.visible_helpers(&self.helpers());
+                let selected = self.selected_helper();
+                let index = helpers
+                    .iter()
+                    .position(|h| selected.is_some_and(|s| s.id() == h.id()))
+                    .map_or(0, |i| next(i, helpers.len()));
+                let Some(helper) = helpers.get(index) else {
+                    return;
+                };
+                self.agents_panel.selected = Some(helper.id().to_owned());
+                // The first child of the table is the column header.
+                if index == 0 { 0 } else { index + 1 }
+            }
+            AgentsTab::Jobs => {
+                let jobs = self.job_rows(cx);
+                let index = next(self.job_cursor(&jobs), jobs.len());
+                let Some(job) = jobs.get(index) else { return };
+                self.agents_panel.selected_job = Some(job.id().to_owned());
+                index
+            }
+            AgentsTab::Activity => return,
+        };
+        self.agents_panel.list_scroll.scroll_to_item(row);
+        cx.notify();
+    }
+
+    fn activate_agents_row(
+        &mut self,
+        _: &super::ActivateAgentsRow,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.agents_panel.tab {
+            AgentsTab::Agents
+                if self
+                    .selected_helper()
+                    .is_some_and(|h| self.agents_panel.filter.keeps(&h)) =>
+            {
+                self.select_agents_tab(AgentsTab::Activity, cx);
+            }
+            AgentsTab::Jobs
+                if self.desktop.jobs_ready() && self.desktop.output().job_supported() =>
+            {
+                let jobs = self.job_rows(cx);
+                if let Some(job) = jobs.get(self.job_cursor(&jobs)) {
+                    self.toggle_job_output(job.id(), cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn visible_helpers<'a>(&self, helpers: &[Helper<'a>]) -> Vec<Helper<'a>> {
+        helpers
+            .iter()
+            .copied()
+            .filter(|h| self.agents_panel.filter.keeps(h))
+            .collect()
     }
 
     fn render_agents_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1206,13 +1345,8 @@ impl SessionView {
         let helpers = self.helpers();
         let now = now_ms();
         let filter = self.agents_panel.filter;
-        let visible: Vec<Helper> = helpers
-            .iter()
-            .copied()
-            .filter(|h| filter.keeps(h))
-            .collect();
+        let visible = self.visible_helpers(&helpers);
         let selected = self.selected_helper();
-        let selected_id = selected.map(|h| h.id().to_string());
         let tab = self.agents_panel.tab;
         let on_jobs = tab == AgentsTab::Jobs;
         let jobs = self.job_rows(cx);
@@ -1357,61 +1491,78 @@ impl SessionView {
             )
             .child(
                 ActionButton::new("agents-close")
+                    .debug_selector(|| "agents-close".into())
                     .aria_label(language::text(cx, "session.agents.close"))
                     .ghost()
                     .xsmall()
                     .icon(Icon::new(IconName::X))
-                    .on_click(cx.listener(|this, _, _, cx| this.close_agents(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.dismiss_agents(window, cx))),
             );
 
-        const TABS: [AgentsTab; 3] = [AgentsTab::Agents, AgentsTab::Activity, AgentsTab::Jobs];
+        let tabs = Self::AGENTS_TABS;
         let view = cx.entity().downgrade();
         let tabs = ui::segmented(
             "agents-tab",
             language::text(cx, "session.agents.tabs"),
             &[tab_agents, tab_activity, tab_jobs],
-            TABS.iter().position(|t| *t == self.agents_panel.tab),
+            tabs.iter().position(|t| *t == self.agents_panel.tab),
             move |ix, _, cx| {
                 let _ = view.update(cx, |this, cx| {
-                    this.agents_panel.tab = TABS[*ix];
-                    this.sync_subagent_thread(cx);
-                    cx.notify();
+                    this.select_agents_tab(tabs[*ix], cx);
                 });
             },
         )
         .self_start();
 
         let no_subagents = || empty_state(IconName::Bot, no_subagents_text.clone());
-        let left_body = match tab {
-            AgentsTab::Agents if helpers.is_empty() => no_subagents(),
+        let list = match tab {
+            AgentsTab::Agents if helpers.is_empty() => self.agents_list().child(no_subagents()),
             AgentsTab::Agents => {
-                self.render_agents_table(&visible, selected_id.as_deref(), now, cx)
+                self.render_agents_table(&visible, selected.as_ref().map(Helper::id), now, cx)
             }
-            AgentsTab::Activity => match selected {
-                Some(helper) => {
-                    // New output of the helper keeps the window's view at
-                    // the thread's end, however long it runs (issue #622).
-                    self.agents_panel.follow.follow();
-                    self.render_helper_activity(helper, cx)
-                }
-                None => no_subagents(),
-            },
-            AgentsTab::Jobs if jobs.is_empty() => empty_state(IconName::Activity, no_jobs_text),
+            AgentsTab::Activity => {
+                div()
+                    .id("agents-left")
+                    .flex_1()
+                    .min_h_0()
+                    .child(match selected {
+                        Some(helper) => {
+                            // New output of the helper keeps the window's view at
+                            // the thread's end, however long it runs (issue #622).
+                            self.agents_panel.follow.follow();
+                            self.render_helper_activity(helper, cx)
+                        }
+                        None => no_subagents(),
+                    })
+            }
+            AgentsTab::Jobs if jobs.is_empty() => self
+                .agents_list()
+                .child(empty_state(IconName::Activity, no_jobs_text)),
             AgentsTab::Jobs => {
                 let (cancel, view) = (self.desktop.cancel_job_supported(), cx.entity().downgrade());
-                v_flex()
-                    .gap_0p5()
-                    .children(jobs.iter().map(|job| {
+                let cursor = self.job_cursor(&jobs);
+                self.agents_list()
+                    .children(jobs.iter().enumerate().map(|(index, job)| {
                         let tail = self.job_tail(job.id());
                         div()
                             .px_3()
                             .py_1p5()
+                            .flex_shrink_0()
+                            .rounded_lg()
+                            .when(index == cursor, |d| d.bg(ui::raised()))
                             .child(job_row(job, cancel, tail, &view, cx))
                     }))
-                    .into_any_element()
             }
         };
 
+        // Keep the thread's auto-follow independent of the agents/jobs list.
+        let scroll = if tab == AgentsTab::Activity {
+            &self.agents_panel.follow.scroll
+        } else {
+            &self.agents_panel.list_scroll
+        };
+        let list = list.debug_selector(|| "agents-left".into());
+        let list = agents_pane(list, &self.agents_panel.left_focus, scroll, cx);
         let left = v_flex()
             .flex_1()
             .min_w_0()
@@ -1419,35 +1570,23 @@ impl SessionView {
             .p_3()
             .gap_3()
             .child(tabs)
-            .child(if tab == AgentsTab::Activity {
-                // The thread's auto-follow needs the scroll it can pin: an
-                // area that keeps one, as `ui` spells it (issue #622).
+            .child(
                 div()
-                    .id("agents-left")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.agents_panel.follow.scroll)
-                    .child(left_body)
-                    .vertical_scrollbar(&self.agents_panel.follow.scroll)
-                    .into_any_element()
-            } else {
-                div()
-                    .id("agents-left")
-                    .flex_1()
-                    .min_h_0()
-                    .scroll_y()
-                    .child(left_body)
-                    .into_any_element()
-            });
+                    .flex()
+                    .flex_col()
+                    .child(list.vertical_scrollbar(scroll))
+                    .child(ui::focus_target(
+                        self.agents_panel.left_focus.get().unwrap().clone(),
+                    )),
+            );
 
         let right = v_flex()
             .id("agents-detail")
             .debug_selector(|| "agents-detail".into())
-            .w(relative(0.36))
-            .min_w(rems(240. / 16.))
-            .max_w(rems(420. / 16.))
-            .flex_shrink_0()
+            .w_full()
             .h_full()
             .p_5()
             .gap_3()
@@ -1456,10 +1595,25 @@ impl SessionView {
             // The pane scrolls itself: `scroll_y` would wrap it in an area
             // whose content shrinks to its own width, leaving the cards in a
             // strip of the pane (issue #1485).
-            .overflow_y_scroll()
-            .track_scroll(&self.agents_panel.detail_scroll)
-            .vertical_scrollbar(&self.agents_panel.detail_scroll)
             .children(selected.map(|helper| self.render_agent_detail(&helper, now, cx)));
+        let right = agents_pane(
+            right,
+            &self.agents_panel.detail_focus,
+            &self.agents_panel.detail_scroll,
+            cx,
+        )
+        .vertical_scrollbar(&self.agents_panel.detail_scroll);
+        let right = div()
+            .relative()
+            .w(relative(0.36))
+            .min_w(rems(240. / 16.))
+            .max_w(rems(420. / 16.))
+            .flex_shrink_0()
+            .h_full()
+            .child(right)
+            .child(ui::focus_target(
+                self.agents_panel.detail_focus.get().unwrap().clone(),
+            ));
 
         let stop_text = language::text(cx, "session.agents.stop");
         let stop_tip = language::text(cx, "session.agents.stop.tooltip");
@@ -1533,9 +1687,10 @@ impl SessionView {
             .child(div().flex_1())
             .child(
                 ActionButton::new("agents-footer-close")
+                    .debug_selector(|| "agents-footer-close".into())
                     .small()
                     .label(close_text)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_agents(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.dismiss_agents(window, cx))),
             )
             .when(!on_jobs, |d| {
                 d.child(
@@ -1560,9 +1715,36 @@ impl SessionView {
             });
 
         let (backdrop, panel) = ui::workspace_screen(None);
+        let focus = self
+            .agents_panel
+            .panel_focus
+            .get_or_init(|| cx.focus_handle());
         Some(
             backdrop
                 .id("agents-overlay")
+                .key_context("GentleSession agents_panel")
+                .track_focus(focus)
+                .on_action(cx.listener(Self::toggle_agents))
+                .on_action(cx.listener(Self::open_jobs))
+                .on_action(cx.listener(Self::abort))
+                .capture_key_up(cx.listener(Self::on_key_up))
+                .on_action(cx.listener(|this, _: &super::PreviousAgentsTab, _, cx| {
+                    this.cycle_agents_tab(-1, cx)
+                }))
+                .on_action(
+                    cx.listener(|this, _: &super::NextAgentsTab, _, cx| {
+                        this.cycle_agents_tab(1, cx)
+                    }),
+                )
+                .on_action(cx.listener(|this, _: &super::PreviousAgentsRow, _, cx| {
+                    this.move_agents_row(-1, cx)
+                }))
+                .on_action(
+                    cx.listener(|this, _: &super::NextAgentsRow, _, cx| {
+                        this.move_agents_row(1, cx)
+                    }),
+                )
+                .on_action(cx.listener(Self::activate_agents_row))
                 .debug_selector(|| "agents-overlay".into())
                 .occlude()
                 .child(ui::pop_in(
@@ -1640,13 +1822,17 @@ impl SessionView {
         }
     }
 
+    fn agents_list(&self) -> Stateful<Div> {
+        v_flex().id("agents-left").flex_1().min_h_0().gap_0p5()
+    }
+
     fn render_agents_table(
         &self,
         helpers: &[Helper],
         selected: Option<&str>,
         now: u64,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let column = |w: f32, text: String| {
             div()
                 .w(rems(w / 16.))
@@ -1674,6 +1860,7 @@ impl SessionView {
         };
         let agent_head = language::text(cx, "session.agents.column.agent");
         let head = h_flex()
+            .flex_shrink_0()
             .px_3()
             .pb_1()
             .gap_3()
@@ -1697,6 +1884,7 @@ impl SessionView {
             let row = h_flex()
                 .id(SharedString::from(format!("agent-row-{}", helper.id())))
                 .role(Role::ListBoxOption)
+                .flex_shrink_0()
                 .aria_label(name.clone())
                 .aria_selected(is_selected)
                 .px_3()
@@ -1706,6 +1894,7 @@ impl SessionView {
                 .cursor_pointer()
                 .when(is_selected, |d| d.bg(ui::raised()))
                 .when(!is_selected, |d| d.hover(|d| d.bg(ui::surface_hover())))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     this.agents_panel.selected = Some(id.clone());
                     if event.click_count() >= 2 {
@@ -1807,11 +1996,7 @@ impl SessionView {
                 );
             ui::appear(("agent-row-in", ix), div().child(row.test_support()))
         });
-        v_flex()
-            .gap_0p5()
-            .child(head)
-            .children(rows)
-            .into_any_element()
+        self.agents_list().child(head).children(rows)
     }
 
     fn render_agent_detail(&self, helper: &Helper, now: u64, cx: &App) -> AnyElement {
@@ -2189,6 +2374,7 @@ impl SessionView {
                                 .text_xs()
                                 .cursor_pointer()
                                 .hover(|d| d.bg(ui::surface_hover()))
+                                .child(crate::shared::ui::click_target())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if !this.agents_panel.expanded_tools.remove(&key) {
                                         this.agents_panel.expanded_tools.insert(key.clone());

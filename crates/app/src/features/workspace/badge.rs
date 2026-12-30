@@ -660,6 +660,7 @@ impl Workspace {
                 initials_selected,
                 language::text(cx, "workspace.badge.initials").into(),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener({
                 let target = target.clone();
                 move |this, _, _, cx| this.choose_target_glyph(&target, None, cx)
@@ -682,6 +683,7 @@ impl Workspace {
                     selected,
                     icon_label(icon, cx).into(),
                 )
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener({
                     let target = target.clone();
                     move |this, _, _, cx| this.choose_target_glyph(&target, Some(icon), cx)
@@ -726,6 +728,7 @@ impl Workspace {
                 badge.color.is_none(),
                 language::text(cx, "workspace.badge.from_name").into(),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener({
                 let target = target.clone();
                 move |this, _, _, cx| {
@@ -749,6 +752,7 @@ impl Workspace {
                     badge.color == Some(color),
                     color.label(cx).into(),
                 )
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener({
                     let target = target.clone();
                     move |this, _, _, cx| {

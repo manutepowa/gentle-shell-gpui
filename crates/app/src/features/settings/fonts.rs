@@ -902,7 +902,8 @@ impl SettingsView {
                 )
                 .px(rems(6. / 16.))
                 .pb(rems(6. / 16.));
-                let list = fit_rows(list, rems(320. / 16.), &scroll);
+                let list = fit_rows(list, rems(320. / 16.), &scroll)
+                    .child(ui::focus_target(search.focus_handle(cx)));
 
                 let list = if entries.is_empty() || entries.as_ref() == [None] {
                     v_flex()

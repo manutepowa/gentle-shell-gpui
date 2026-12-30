@@ -846,6 +846,7 @@ impl Workspace {
             // The field's own Cut/Copy/Paste menu is the only one.
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(Self::cancel_workspace_rename))
+            .child(crate::shared::ui::click_target())
             .child(Input::new(&rename.input).appearance(false).xsmall())
             .into_any_element()
     }
@@ -1181,6 +1182,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(Self::cancel_group_rename))
+            .child(crate::shared::ui::click_target())
             .child(Input::new(&rename.input).appearance(false).xsmall())
             .into_any_element()
     }

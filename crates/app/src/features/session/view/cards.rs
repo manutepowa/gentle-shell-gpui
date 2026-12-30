@@ -171,6 +171,7 @@ impl SessionView {
             // The same rounded hover as a tool step's quiet line.
             .rounded_lg()
             .hover(|s| s.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle(key, cx)))
             .child(Icon::new(look.icon).small().text_color(color))
             .child(

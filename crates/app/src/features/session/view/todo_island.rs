@@ -106,6 +106,7 @@ impl SessionView {
             .when(t <= 0.02, |d| d.rounded_b(rems(18. / 16.)))
             .hover(|d| d.bg(ui::surface_hover().opacity(0.45)))
             .when(t > 0.02, |d| d.border_b_1().border_color(ui::border()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, _, cx| this.toggle_todo(cx)))
             .tooltip({
                 let key = if self.todo.open {
@@ -156,6 +157,7 @@ impl SessionView {
                             .build(window, cx)
                     })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.genui.show_todo(cx);

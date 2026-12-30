@@ -94,6 +94,7 @@ impl SettingsView {
                         language::text(cx, "settings.appearance.reading_desk.live")
                     }),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.fonts.desk_open = !this.fonts.desk_open;
                 cx.notify();

@@ -3394,6 +3394,7 @@ impl Render for TerminalView {
                 this.drop_paths(std::slice::from_ref(&drag.path), window, cx);
             }))
             .child(grid)
+            .child(ui::click_target_for(self.focus_handle.clone()))
             .when(copy_mode, |this| {
                 this.child(
                     div()

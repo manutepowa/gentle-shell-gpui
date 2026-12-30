@@ -440,6 +440,7 @@ impl SessionView {
                                     .when(!collapse, |d| d.child(edit.clone())),
                             )
                             .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 let since = view.turn_since();
                                 if since.is_none() || view.live.stopping != since {
@@ -939,6 +940,7 @@ impl SessionView {
                         .child(files.to_string()),
                 )
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|_, _, _, cx| {
                     cx.emit(crate::features::session::SessionEvent::OpenScreen(
                         gentle_core::commands::Screen::Changes,
@@ -1073,6 +1075,7 @@ fn render_memory_button(
             )
         })
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(crate::features::session::SessionEvent::OpenMemory(
                 target.clone(),
@@ -1330,6 +1333,7 @@ pub(super) fn chip_popover(
                 .rounded_full()
                 .cursor(CursorStyle::Arrow)
                 .disabled(compacting)
+                .when(!compacting, |d| d.child(crate::shared::ui::click_target()))
                 .on_hover(move |hovered, _, cx| {
                     let _ = hover_session.update(cx, |session, cx| {
                         let hovered = *hovered && !session.usage.compacting;
@@ -1429,6 +1433,7 @@ pub(super) fn chip_popover(
                         .cursor_pointer()
                         .on_hover(keys.hover(ix))
                         .when(cursor == Some(ix), |d| d.bg(ui::surface_hover()))
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |state: &mut PopoverState, _, window, cx| {
                             state.dismiss(window, cx);
                             click(ix, window, cx);

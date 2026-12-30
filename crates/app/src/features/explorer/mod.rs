@@ -830,6 +830,7 @@ impl ExplorerView {
                     .cursor_pointer()
                     .text_color(if current { ui::fg() } else { ui::muted() })
                     .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
+                    .child(ui::click_target_for(self.filter.focus_handle(cx)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.load(path.clone(), None, window, cx)
                     }))
@@ -929,6 +930,7 @@ impl ExplorerView {
             .cursor_pointer()
             .when(selected, |d| d.bg(ui::raised()))
             .when(!selected, |d| d.hover(|s| s.bg(ui::surface_hover())))
+            .child(ui::click_target_for(self.filter.focus_handle(cx)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.selected = row;
                 this.picked_row = true;
@@ -1269,6 +1271,7 @@ impl Render for ExplorerView {
                         div()
                             .flex_1()
                             .text_size(px(14.))
+                            .child(ui::click_target_for(self.filter.focus_handle(cx)))
                             .child(Input::new(&self.filter).appearance(false)),
                     ),
             )
@@ -1280,6 +1283,7 @@ impl Render for ExplorerView {
                     .flex()
                     .flex_col()
                     .child(list)
+                    .child(ui::focus_target(self.filter.focus_handle(cx)))
                     .vertical_scrollbar(&self.scroll),
             )
             .child(

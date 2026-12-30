@@ -474,6 +474,7 @@ fn preset_card(
         .when(selected, |d| d.bg(ui::accent().opacity(0.08)))
         .cursor_pointer()
         .hover(|d| d.bg(ui::surface_hover()))
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener(move |this, _, _, cx| {
             this.edit_presentation(|p| p.active = preset, cx);
         }))

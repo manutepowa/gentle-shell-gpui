@@ -25,7 +25,7 @@ use pi_rpc::remote::proxy::WebProxy;
 use pi_rpc::remote::relay::{NotifyChannel, NtfySetting, WebStatus};
 
 use super::SettingsView;
-use super::layout::{control, field, section, section_described, setting, stacked, switch};
+use super::layout::{control, field, section, section_described, setting, stacked, switch_control};
 use crate::features::remote;
 use crate::features::workspace::remote_close;
 use crate::shared::{button::ActionButton, language, qr, ui};
@@ -262,7 +262,7 @@ impl PhoneChecks {
     }
 }
 
-fn phone_check_step(check: Button, outcome: Option<Div>, cx: &App) -> Div {
+fn phone_check_step(check: impl IntoElement, outcome: Option<Div>, cx: &App) -> Div {
     v_flex()
         .pt_3()
         .gap_2()
@@ -273,9 +273,11 @@ fn phone_check_step(check: Button, outcome: Option<Div>, cx: &App) -> Div {
                 .child(language::text(cx, "settings.remote.web.check_hint")),
         )
         .child(
-            h_flex()
-                .flex_wrap()
-                .child(check.debug_selector(|| "remote-phone-check-action".into())),
+            h_flex().flex_wrap().child(
+                div()
+                    .debug_selector(|| "remote-phone-check-action".into())
+                    .child(check),
+            ),
         )
         .children(outcome)
 }
@@ -326,7 +328,8 @@ fn phone_outcome(
                         .small()
                         .icon(Icon::new(IconName::Copy))
                         .label(language::text(cx, "settings.remote.web.copy_link"))
-                        .on_click(move |_, window, cx| copy(&generation, window, cx)),
+                        .on_click(move |_, window, cx| copy(&generation, window, cx))
+                        .map(|button| div().child(crate::shared::ui::click_target()).child(button)),
                 ),
         ),
     )
@@ -866,6 +869,7 @@ impl SettingsView {
             None,
             v_flex()
                 .gap_1()
+                .id(("remote-setting-input", which.index()))
                 .child(field(
                     Input::new(&self.remote.inputs[which.index()])
                         .appearance(false)
@@ -950,6 +954,11 @@ impl SettingsView {
                                                 Notification::success(copied.clone()),
                                                 cx,
                                             );
+                                        })
+                                        .map(|button| {
+                                            div()
+                                                .child(crate::shared::ui::click_target())
+                                                .child(button)
                                         }),
                                 ),
                             )
@@ -979,7 +988,8 @@ impl SettingsView {
                                 "settings.remote.pair.create"
                             },
                         ))
-                        .on_click(|_, _, cx| remote::new_pairing(cx)),
+                        .on_click(|_, _, cx| remote::new_pairing(cx))
+                        .map(|button| div().child(crate::shared::ui::click_target()).child(button)),
                 ),
             )
             .child(code)
@@ -1086,6 +1096,9 @@ impl SettingsView {
                                             Notification::success(copied.clone()),
                                             cx,
                                         );
+                                    })
+                                    .map(|button| {
+                                        div().child(crate::shared::ui::click_target()).child(button)
                                     }),
                             ),
                         ),
@@ -1209,7 +1222,12 @@ impl SettingsView {
                     "settings.remote.web.check"
                 },
             ))
-            .on_click(cx.listener(|this, _, _, cx| this.check_phone_connection(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.check_phone_connection(cx)))
+            .map(|button| {
+                div()
+                    .when(!checking, |d| d.child(crate::shared::ui::click_target()))
+                    .child(button)
+            });
         Some(
             rows.child(
                 div()
@@ -1243,7 +1261,8 @@ impl SettingsView {
                         .on_click(move |_, window, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
                             window.push_notification(Notification::success(copied.clone()), cx);
-                        }),
+                        })
+                        .map(|button| div().child(crate::shared::ui::click_target()).child(button)),
                 ),
             )
             .child(phone_check_step(check, outcome, cx)),
@@ -1361,6 +1380,12 @@ impl SettingsView {
                 .label(language::text(cx, "settings.remote.notify.test"))
                 .disabled(!enabled)
                 .on_click(move |_, _, cx| remote::test_notify(channel, cx))
+                .map(|button| {
+                    div()
+                        .id(id)
+                        .when(enabled, |d| d.child(crate::shared::ui::click_target()))
+                        .child(button)
+                })
         };
         let phones = status.as_ref().map_or(0, |status| status.push_phones);
         let phones_text = match phones {
@@ -1509,7 +1534,13 @@ impl SettingsView {
                         .icon(Icon::new(IconName::Unlink))
                         .label(language::text(cx, "settings.remote.devices.revoke"))
                         .tooltip(language::text(cx, "settings.remote.devices.revoke_tip"))
-                        .on_click(move |_, _, cx| remote::revoke(&key, cx)),
+                        .on_click(move |_, _, cx| remote::revoke(&key, cx))
+                        .map(|button| {
+                            div()
+                                .id(("hint-revoke", ix))
+                                .child(crate::shared::ui::click_target())
+                                .child(button)
+                        }),
                 )
         });
         section
@@ -1672,7 +1703,13 @@ impl SettingsView {
                             .label(language::text(cx, "settings.remote.machines.add"))
                             .loading(adding)
                             .disabled(adding)
-                            .on_click(cx.listener(|this, _, _, cx| this.add_machine(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.add_machine(cx)))
+                            .map(|button| {
+                                div()
+                                    .flex_none()
+                                    .when(!adding, |d| d.child(crate::shared::ui::click_target()))
+                                    .child(button)
+                            }),
                     ),
             )
             .when(pairing, |add| {
@@ -1737,7 +1774,13 @@ impl SettingsView {
                 ))
                 .on_click(cx.listener(move |_, _, window, cx| {
                     window.dispatch_action(Box::new(remote::BrowseMachine(fingerprint.clone())), cx)
-                })),
+                }))
+                .map(|button| {
+                    div()
+                        .id(("hint-new-session", ix))
+                        .when(!opening, |d| d.child(crate::shared::ui::click_target()))
+                        .child(button)
+                }),
         );
         Some(
             v_flex()
@@ -1773,11 +1816,15 @@ impl SettingsView {
             v_flex()
                 .gap_1()
                 .child(
-                    ui::field().w_full().h(rems(30. / 16.)).child(
-                        Input::new(&self.remote.machine_name)
-                            .appearance(false)
-                            .small(),
-                    ),
+                    ui::field()
+                        .w_full()
+                        .h(rems(30. / 16.))
+                        .child(crate::shared::ui::click_target())
+                        .child(
+                            Input::new(&self.remote.machine_name)
+                                .appearance(false)
+                                .small(),
+                        ),
                 )
                 .children(
                     self.remote
@@ -1852,7 +1899,13 @@ impl SettingsView {
                                 .xsmall()
                                 .icon(Icon::new(IconName::Pencil))
                                 .tooltip(language::text(cx, "settings.remote.machines.rename"))
-                                .on_click(rename),
+                                .on_click(rename)
+                                .map(|button| {
+                                    div()
+                                        .id(("hint-rename-machine", ix))
+                                        .child(crate::shared::ui::click_target())
+                                        .child(button)
+                                }),
                         )
                         .child(
                             Button::new(("remote-remove-machine", ix))
@@ -1867,7 +1920,13 @@ impl SettingsView {
                                         "settings.remote.machines.remove_tip"
                                     },
                                 ))
-                                .on_click(move |_, _, cx| remote::remove_machine(&fingerprint, cx)),
+                                .on_click(move |_, _, cx| remote::remove_machine(&fingerprint, cx))
+                                .map(|button| {
+                                    div()
+                                        .id(("hint-remove-machine", ix))
+                                        .child(crate::shared::ui::click_target())
+                                        .child(button)
+                                }),
                         )
                     }),
             )
@@ -1995,6 +2054,11 @@ fn sweep_setting_row(
                     menu.item(
                         PopupMenuItem::element(move |_, _| {
                             div()
+                                .id(SharedString::from(format!(
+                                    "{}-choice:{seconds}",
+                                    which.id()
+                                )))
+                                .child(crate::shared::ui::click_target())
                                 .debug_selector(|| format!("{}-choice:{seconds}", which.id()))
                                 .child(label.clone())
                         })
@@ -2055,7 +2119,9 @@ impl HostPart {
             })
             .map(|button| {
                 div()
+                    .id(("hint-make-host", ix))
                     .debug_selector(|| "remote-make-host".to_owned())
+                    .when(connected, |d| d.child(crate::shared::ui::click_target()))
                     .child(button)
                     .into_any_element()
             });
@@ -2098,7 +2164,15 @@ impl HostPart {
                                         cx,
                                         "settings.remote.machines.windows_host_retry",
                                     ))
-                                    .on_click(|_, _, cx| remote::retry_first_host(cx)),
+                                    .on_click(|_, _, cx| remote::retry_first_host(cx))
+                                    .map(|button| {
+                                        div()
+                                            .id(("hint-retry-first-host", ix))
+                                            .when(connected, |d| {
+                                                d.child(crate::shared::ui::click_target())
+                                            })
+                                            .child(button)
+                                    }),
                             ),
                         )
                     },
@@ -2178,6 +2252,16 @@ fn session_row(
             .tooltip(language::text(cx, "settings.remote.machines.open_tip"))
             .on_click(move |_, window, cx| {
                 window.dispatch_action(Box::new(remote::OpenSession(at.clone())), cx)
+            })
+            .map(|button| {
+                div()
+                    .id(SharedString::from(format!(
+                        "hint-open-session-{}-{}",
+                        ix.0, ix.1
+                    )))
+                    .flex_none()
+                    .child(crate::shared::ui::click_target())
+                    .child(button)
             }),
         )
 }
@@ -2219,7 +2303,8 @@ fn pairing_request(request: &pi_rpc::remote::PairingRequest, cx: &App) -> Div {
                         .small()
                         .icon(Icon::new(IconName::Check))
                         .label(language::text(cx, "settings.remote.pair.confirm"))
-                        .on_click(move |_, _, cx| remote::decide(&confirm, true, cx)),
+                        .on_click(move |_, _, cx| remote::decide(&confirm, true, cx))
+                        .map(|button| div().child(crate::shared::ui::click_target()).child(button)),
                 )
                 .child(
                     Button::new("remote-deny-device")
@@ -2227,7 +2312,8 @@ fn pairing_request(request: &pi_rpc::remote::PairingRequest, cx: &App) -> Div {
                         .small()
                         .icon(Icon::new(IconName::X))
                         .label(language::text(cx, "settings.remote.pair.deny"))
-                        .on_click(move |_, _, cx| remote::decide(&deny, false, cx)),
+                        .on_click(move |_, _, cx| remote::decide(&deny, false, cx))
+                        .map(|button| div().child(crate::shared::ui::click_target()).child(button)),
                 ),
         )
 }

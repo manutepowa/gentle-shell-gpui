@@ -1337,6 +1337,10 @@ impl TerminalView {
     /// selection to the clipboard.
     fn copy(&mut self, _: &keys::Copy, _: &mut Window, cx: &mut Context<Self>) {
         self.drop_first_interrupt(cx);
+        self.copy_selection(cx);
+    }
+
+    fn copy_selection(&self, cx: &mut Context<Self>) {
         if let Some(text) = self
             .term
             .lock()
@@ -1826,7 +1830,7 @@ impl TerminalView {
         if event.button != MouseButton::Left {
             return;
         }
-        self.selecting = false;
+        let was_selecting = std::mem::take(&mut self.selecting);
         let link = self.pressed_link.take().filter(|(link, target, ..)| {
             // The link in the pressed cell is the pressed one only while it
             // opens what the pressed one opened.
@@ -1846,6 +1850,8 @@ impl TerminalView {
         drop(term);
         if let Some((link, ..)) = link {
             self.open_link(link, cx);
+        } else if was_selecting {
+            self.copy_selection(cx);
         }
         cx.notify();
     }
@@ -3224,7 +3230,6 @@ impl Render for TerminalView {
             .track_focus(&self.focus_handle)
             .relative()
             .size_full()
-            .p(rems(PADDING / 16.))
             .font_family(ui::terminal_mono())
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::complete))

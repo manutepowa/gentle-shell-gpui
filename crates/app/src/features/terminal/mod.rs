@@ -332,6 +332,7 @@ pub struct TerminalView {
     double_interrupt: DoubleInterrupt,
     /// Counts the close hints shown, so each one runs its own fade.
     close_hints: u64,
+    copied_at: Option<Instant>,
     /// The shell's output repaints at most ~30 times a second.
     stream_pace: ui::StreamPace,
     /// The syntax the shell reads, so a dropped or pasted path is quoted
@@ -831,6 +832,7 @@ impl TerminalView {
             shell_idle,
             double_interrupt: DoubleInterrupt::default(),
             close_hints: 0,
+            copied_at: None,
             stream_pace: Default::default(),
             shell_kind,
             local_shell,
@@ -1373,6 +1375,10 @@ impl TerminalView {
     /// selection to the clipboard.
     fn copy(&mut self, _: &keys::Copy, _: &mut Window, cx: &mut Context<Self>) {
         self.drop_first_interrupt(cx);
+        self.copy_selection(cx);
+    }
+
+    fn copy_selection(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self
             .term
             .lock()
@@ -1380,6 +1386,8 @@ impl TerminalView {
             .filter(|t| !t.is_empty())
         {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.copied_at = Some(Instant::now());
+            cx.notify();
         }
     }
 
@@ -1870,7 +1878,7 @@ impl TerminalView {
         if event.button != MouseButton::Left {
             return;
         }
-        self.selecting = false;
+        let was_selecting = std::mem::take(&mut self.selecting);
         let link = self.pressed_link.take().filter(|(link, target, ..)| {
             // The link in the pressed cell is the pressed one only while it
             // opens what the pressed one opened.
@@ -1890,6 +1898,8 @@ impl TerminalView {
         drop(term);
         if let Some((link, ..)) = link {
             self.open_link(link, cx);
+        } else if was_selecting {
+            self.copy_selection(cx);
         }
         cx.notify();
     }
@@ -3363,7 +3373,6 @@ impl Render for TerminalView {
             .track_focus(&self.focus_handle)
             .relative()
             .size_full()
-            .p(rems(PADDING / 16.))
             .font_family(ui::terminal_mono())
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::toggle_copy_mode))
@@ -3455,6 +3464,33 @@ impl Render for TerminalView {
                             self.close_hints,
                             ui::close_hint_text(cx).into(),
                             cx.theme().font_family.clone(),
+                        )),
+                )
+            })
+            .when_some(self.copied_at, |this, copied_at| {
+                let elapsed = copied_at.elapsed().as_secs_f32();
+                if elapsed >= 1.5 {
+                    self.copied_at = None;
+                    return this;
+                }
+                window.request_animation_frame();
+                let occupied = self.exited
+                    || relay_detached
+                    || relay_closing
+                    || self.double_interrupt.armed().is_some();
+                let message = language::text(cx, "session.view.copied");
+                this.child(
+                    div()
+                        .absolute()
+                        .bottom(rems((PADDING + if occupied { 32. } else { 0. }) / 16.))
+                        .right(rems(PADDING / 16.))
+                        .rounded_md()
+                        .bg(ui::panel().opacity(0.94))
+                        .font_family(cx.theme().font_family.clone())
+                        .opacity(((1.5 - elapsed) / 0.3).min(1.))
+                        .child(ui::chip(
+                            format!("✓ {}", message.trim_end_matches('.')),
+                            ui::success(),
                         )),
                 )
             })

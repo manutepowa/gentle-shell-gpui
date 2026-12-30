@@ -47,6 +47,8 @@ pub struct Keymap {
     /// The leader prefix; `None` when the file sets `"leader": null` (no
     /// leader keys at all).
     pub leader: Option<String>,
+    /// Treat Alt+H/J/K/L as arrow keys outside terminals.
+    pub alt_hjkl: bool,
     pub bindings: Vec<Binding>,
     pub errors: Vec<Issue>,
 }
@@ -55,6 +57,7 @@ impl Default for Keymap {
     fn default() -> Self {
         Keymap {
             leader: Some(DEFAULT_LEADER.into()),
+            alt_hjkl: false,
             bindings: Vec::new(),
             errors: Vec::new(),
         }
@@ -103,6 +106,13 @@ pub fn parse(text: &str) -> Keymap {
                 .errors
                 .push(file_issue(format!("leader: {e}; using {DEFAULT_LEADER}"))),
         },
+    }
+    match root.get("altHjkl") {
+        None => {}
+        Some(Value::Bool(enabled)) => keymap.alt_hjkl = *enabled,
+        Some(_) => keymap
+            .errors
+            .push(file_issue("altHjkl: expected a boolean".into())),
     }
     match root.get("bindings") {
         None | Some(Value::Null) => {}
@@ -466,6 +476,7 @@ pub fn template(leader: Option<&str>, actions: &[String], defaults: &[DefaultKey
          //   key below follows it. It wins over a key with the same keys in the focused\n\
          //   view (text fields use ctrl-a to go to line start); press the leader twice to\n\
          //   run that key, or in a terminal to send the leader itself.\n\
+         // \"altHjkl\": true makes Alt+H/J/K/L act as Left/Down/Up/Right outside terminals.\n\
          // \"bindings\": entries applied on top of the defaults, for example\n\
          //   {{ \"keys\": \"cmd-shift-p\", \"action\": \"gentle::OpenPalette\" }},\n\
          //   {{ \"keys\": \"leader o\", \"action\": \"gentle::FocusFiles\", \"context\": \"GentleWorkspace\" }},\n\
@@ -503,7 +514,7 @@ pub fn template(leader: Option<&str>, actions: &[String], defaults: &[DefaultKey
         text.push_str(&format!("//   {action:<width$}  {keys}\n"));
     }
     text.push_str(&format!(
-        "\n{{\n  \"leader\": {},\n  \"bindings\": []\n}}\n",
+        "\n{{\n  \"leader\": {},\n  \"altHjkl\": false,\n  \"bindings\": []\n}}\n",
         leader.map_or("null".to_string(), |l| format!("{l:?}"))
     ));
     text

@@ -621,6 +621,9 @@ impl SessionView {
             // ↑/↓/Enter must beat the focused search field and composer (and
             // the `@` menu's arrows beat ↑/↓ prompt history).
             cx.intercept_keystrokes(move |event, window, cx| {
+                if window.default_prevented() {
+                    return;
+                }
                 let consumed = weak
                     .update(cx, |this, cx| {
                         this.escape_key(&event.keystroke, cx);

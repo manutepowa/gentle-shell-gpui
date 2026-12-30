@@ -463,6 +463,11 @@ struct LoadedKeymap(keymap::Keymap);
 
 impl Global for LoadedKeymap {}
 
+pub(crate) fn alt_hjkl_enabled(cx: &App) -> bool {
+    cx.try_global::<LoadedKeymap>()
+        .is_some_and(|loaded| loaded.0.alt_hjkl)
+}
+
 /// Bind every shortcut again from the keymap read last (the command key
 /// changed). What was wrong in the file was reported when it was read.
 pub fn rebind_keys(cx: &mut App) {

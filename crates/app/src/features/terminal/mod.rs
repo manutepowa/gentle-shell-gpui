@@ -644,9 +644,26 @@ impl TerminalView {
         Self::build(Launch::Pty(cwd, None, login_shell), window, cx)
     }
 
-    /// Run the editor directly, like a backend command: no shell parsing,
-    /// login scripts or idle-shell Ctrl+C handling.
+    /// Load interactive shell settings (e.g. NVIM_APPNAME in .zshrc) even when
+    /// the desktop launcher didn't inherit them. Keep editor arguments as data.
     pub(crate) fn editor(argv: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        #[cfg(unix)]
+        let argv = {
+            let (shell, _) = login_shell();
+            match Path::new(&shell).file_name().and_then(|name| name.to_str()) {
+                Some("zsh" | "bash" | "sh" | "dash" | "ksh") => {
+                    let mut command = vec![
+                        shell,
+                        "-ic".into(),
+                        r#"exec "$@""#.into(),
+                        "gentle-editor".into(),
+                    ];
+                    command.extend(argv);
+                    command
+                }
+                _ => argv,
+            }
+        };
         let home = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
         Self::build(Launch::Pty(home, Some(argv), login_shell), window, cx)
     }

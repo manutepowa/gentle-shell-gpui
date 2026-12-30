@@ -14,14 +14,11 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::shared::ui::ScrollArea as _;
 use crate::shared::{language, ui};
+use gpui_kit::component::scroll::ScrollableElement as _;
 
 use super::view::Row;
-use super::{Scope, SessionsEvent, SessionsView};
-
-/// Most rows rendered at once; the search box narrows the rest.
-const MAX_ROWS: usize = 200;
+use super::{MAX_ROWS, Scope, SessionsEvent, SessionsView};
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -133,6 +130,7 @@ impl SessionsView {
         &self,
         ix: usize,
         row: Row,
+        selected: bool,
         now: i64,
         tooltips: &[SharedString; 2],
         cx: &mut Context<Self>,
@@ -156,7 +154,7 @@ impl SessionsView {
             )))
             .role(Role::ListBoxOption)
             .aria_label(title.clone())
-            .aria_selected(current)
+            .aria_selected(selected)
             .debug_selector(move || format!("session-row-{ix}"))
             .group("session-row")
             .relative()
@@ -165,8 +163,8 @@ impl SessionsView {
             .gap_3()
             .rounded_lg()
             .cursor_pointer()
-            .when(current, |d| d.bg(ui::raised()))
-            .when(!current, |d| d.hover(|d| d.bg(ui::surface_hover())))
+            .when(selected, |d| d.bg(ui::raised()))
+            .when(!selected, |d| d.hover(|d| d.bg(ui::surface_hover())))
             .when(self.renaming.is_none(), |d| {
                 d.child(crate::shared::ui::click_target())
             })
@@ -348,6 +346,15 @@ impl SessionsView {
     }
 
     fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let list = v_flex()
+            .id("sessions-body")
+            .role(Role::ListBox)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px_2()
+            .pb_3();
         let empty = |text: String| {
             v_flex()
                 .py_8()
@@ -359,20 +366,25 @@ impl SessionsView {
         };
         if self.count() == 0 {
             if self.loading {
-                return h_flex()
-                    .py_8()
-                    .justify_center()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(ui::muted())
-                    .child(Spinner::new().small().color(ui::accent_icon()))
-                    .child(language::text(cx, "sessions.loading"))
+                return list
+                    .child(
+                        h_flex()
+                            .py_8()
+                            .justify_center()
+                            .gap_2()
+                            .text_sm()
+                            .text_color(ui::muted())
+                            .child(Spinner::new().small().color(ui::accent_icon()))
+                            .child(language::text(cx, "sessions.loading")),
+                    )
                     .into_any_element();
             }
-            return empty(match self.scope {
-                Scope::Project => language::text(cx, "sessions.empty.project"),
-                Scope::All => language::text(cx, "sessions.empty.all"),
-            });
+            return list
+                .child(empty(match self.scope {
+                    Scope::Project => language::text(cx, "sessions.empty.project"),
+                    Scope::All => language::text(cx, "sessions.empty.all"),
+                }))
+                .into_any_element();
         }
         let visible = self.visible(cx);
         let more = self.has_more().then(|| {
@@ -390,7 +402,7 @@ impl SessionsView {
                 )
         });
         if visible.is_empty() {
-            return v_flex()
+            return list
                 .child(empty(if more.is_some() {
                     language::text(cx, "sessions.empty.filtered_more")
                 } else {
@@ -399,6 +411,7 @@ impl SessionsView {
                 .children(more)
                 .into_any_element();
         }
+        let selected = self.selection(visible.len());
         let hidden = visible.len().saturating_sub(MAX_ROWS);
         let now = now_ms();
         let tooltips = [
@@ -411,14 +424,16 @@ impl SessionsView {
             .take(MAX_ROWS)
             .enumerate()
             .map(|(ix, s)| {
-                self.render_row(ix, s, now, &tooltips, cx)
+                div()
+                    .flex_none()
+                    .child(self.render_row(ix, s, ix == selected, now, &tooltips, cx))
                     .into_any_element()
             })
             .collect();
-        v_flex()
-            .gap_0p5()
+        list.gap_0p5()
             .child(
                 div()
+                    .flex_none()
                     .px_3()
                     .pb_1()
                     .child(ui::section_label(match self.scope {
@@ -453,7 +468,7 @@ impl Render for SessionsView {
         let reload = language::text(cx, "sessions.reload");
         let title = language::text(cx, "sessions.title");
         let subtitle_all = language::text(cx, "sessions.subtitle.all");
-        let open_first = language::text(cx, "sessions.hint.open_first");
+        let open_selected = language::text(cx, "sessions.hint.open_selected");
         let close_hint = language::text(cx, "sessions.hint.close");
         let new_session = language::text(cx, "sessions.new");
         let scope_labels = [
@@ -517,9 +532,15 @@ impl Render for SessionsView {
                 .child(label)
         };
         let (backdrop, panel) = ui::workspace_screen(Some(760.));
+        let panel = crate::shared::keyboard_scroll::surface(
+            panel.key_context("GentleScroll"),
+            &self.scroll,
+            cx,
+        );
         backdrop.occlude().child(ui::pop_in(
             "sessions-screen",
             panel
+                .h_full()
                 .w_full()
                 .max_w(rems(760. / 16.))
                 .child(
@@ -580,14 +601,12 @@ impl Render for SessionsView {
                         }),
                 )
                 .child(
-                    div()
-                        .id("sessions-body")
+                    v_flex()
+                        .relative()
                         .flex_1()
                         .min_h_0()
-                        .scroll_y()
-                        .px_2()
-                        .pb_3()
-                        .child(self.render_list(cx)),
+                        .child(self.render_list(cx))
+                        .vertical_scrollbar(&self.scroll),
                 )
                 .child(
                     h_flex()
@@ -597,12 +616,16 @@ impl Render for SessionsView {
                         .border_t_1()
                         .border_color(ui::border())
                         .child(hint(
+                            ui::kbd("↑↓").into_any_element(),
+                            language::text(cx, "sessions.hint.navigate"),
+                        ))
+                        .child(hint(
                             ui::key_button("sessions-open-first", "↵")
-                                .aria_label(open_first.clone())
-                                .on_click(cx.listener(|this, _, _, cx| this.open_first(cx)))
+                                .aria_label(open_selected.clone())
+                                .on_click(cx.listener(|this, _, _, cx| this.open_selected(cx)))
                                 .test_support()
                                 .into_any_element(),
-                            open_first,
+                            open_selected,
                         ))
                         .child(hint(
                             ui::key_button("sessions-close-hint", "esc")

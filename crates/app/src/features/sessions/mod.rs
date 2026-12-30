@@ -244,6 +244,9 @@ enum Pending {
     },
 }
 
+/// Most rows rendered and navigable at once; search narrows the rest.
+const MAX_ROWS: usize = 200;
+
 pub struct SessionsView {
     cwd: PathBuf,
     current: Option<PathBuf>,
@@ -269,6 +272,8 @@ pub struct SessionsView {
     error: Option<String>,
     loading: bool,
     filter: Entity<InputState>,
+    cursor: usize,
+    scroll: ScrollHandle,
     /// Every conversation the window's tabs show, for renames and deletes.
     open_tabs: Vec<OpenTab>,
     renaming: Option<Renaming>,

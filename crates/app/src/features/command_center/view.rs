@@ -41,7 +41,7 @@ use crate::features::session::message::Attached;
 use crate::features::session::{SessionView, now_ms, prose, voice_confirm_card};
 use crate::features::workspace::{OpenWorkspaces, SessionKey, keyed_menu_item};
 use crate::shared::button::ActionButton;
-use crate::shared::{language, ui};
+use crate::shared::{keyboard_scroll, language, ui};
 
 /// What the menu of who gets the message is called among the open ones
 /// ([`popover_open`]).
@@ -230,7 +230,7 @@ impl Render for CommandCenter {
         let card = self.render_box(up.map_or(0., |(under, _)| under), window, cx);
         let screen = v_flex()
             .id("command-center")
-            .key_context(CONTEXT)
+            .key_context(format!("{CONTEXT} GentleScroll").as_str())
             .debug_selector(|| "command-center".into())
             .role(Role::Group)
             .aria_label(language::text(cx, "command_center.name"))
@@ -295,6 +295,15 @@ impl Render for CommandCenter {
             ),
             None => (talk, screen),
         };
+        // Reading a selection must not take keyboard focus from the message or map.
+        let scroll = if self.chosen.is_none() {
+            &self.map.scroll
+        } else if beside {
+            &self.panel_scroll
+        } else {
+            &self.page
+        };
+        let screen = keyboard_scroll::surface(screen, scroll, cx);
         let panel = self.render_panel(cx);
         let loads = self.follow_load(window, cx);
         let latest = self.render_latest(cx);

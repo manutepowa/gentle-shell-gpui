@@ -159,6 +159,8 @@ impl Workspace {
         }
         if self.start_leader(key, window, cx) {
             cx.stop_propagation();
+        } else if self.leader.is_none() {
+            translate_alt_hjkl(key, window, cx);
         }
     }
 
@@ -193,6 +195,45 @@ impl Workspace {
         cx.notify();
         true
     }
+}
+
+fn translate_alt_hjkl(key: &Keystroke, window: &mut Window, cx: &mut App) {
+    if key.modifiers != Modifiers::alt()
+        || window.default_prevented()
+        || window.has_pending_keystrokes()
+        || !crate::app::alt_hjkl_enabled(cx)
+    {
+        return;
+    }
+    let arrow = match key.key.as_str() {
+        "h" => "left",
+        "j" => "down",
+        "k" => "up",
+        "l" => "right",
+        _ => return,
+    };
+    if window
+        .context_stack()
+        .iter()
+        .any(|c| c.contains(terminal::KEY_CONTEXT))
+    {
+        return;
+    }
+
+    window.prevent_default();
+    cx.stop_propagation();
+    // Dispatch through the focused view's normal bindings and key handlers
+    // after the interceptor releases its mutable workspace borrow.
+    window.defer(cx, move |window, cx| {
+        window.dispatch_keystroke(
+            Keystroke {
+                key: arrow.into(),
+                key_char: None,
+                modifiers: Modifiers::default(),
+            },
+            cx,
+        );
+    });
 }
 
 #[cfg(test)]

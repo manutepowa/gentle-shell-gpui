@@ -55,6 +55,8 @@ The app does not reimplement Gentle Shell. Each tab starts `gentle-shell --mode 
 
 <img width="100%" src="images/command-center.jpg" alt="The Command center: the message box on top, the sessions of two machines as cards with their state, to-do and subagents, and at the side the two sessions that need you and the one that failed">
 
+Alt+Shift+J and Alt+Shift+K scroll down and up by half a page without moving keyboard focus. Select a session or subagent to scroll its context (the whole page in a single column). Clear the selection to scroll the map again.
+
 The app opens here, unless you open it with a folder or a message. ⌘⇧H (Ctrl+Shift+H elsewhere) brings you back from any tab, and pressed again it returns to the tab you were on. Opening it starts no agent.
 
 **The first time.** With nothing open on any machine, the Command center is only a question, the box and three ideas, over a rose that opens. Start typing at any moment, or choose an idea: it fills the box, and nothing is sent until you send it. Under the text, **in** says the folder it works in and changes it, and **with** says your default model and opens [Profiles](#profiles--model-and-effort-per-agent). You don't need a folder to begin: the app asks for one when you send, or choose it in **in a folder you choose**. The rose closes with your first message, the box goes up, and your session shows under it. Close your last session and it greets you again. With reduced motion, Scene motion on Still or power saving, everything is there at once. Closing the last thing you had open brings you here too, and the rose opens again.
@@ -554,6 +556,8 @@ Never for short answers, small edits or when you want text only; an open surface
 ## Agents and control
 
 ### Agents (⌘⇧A) — Every helper, live
+
+Open the Agents window with Ctrl+Shift+A (⌘⇧A on macOS), or go straight to **Jobs** with Alt+Shift+Period (⌥⇧. on macOS). On Linux, GPUI also lists the resulting symbols: Alt+> (US) and Alt+: (Spain). Use ←/→ to cycle through **Agents**, **Activity** and **Jobs**. In either list, ↑/↓ select a row. Enter opens the selected helper’s activity or toggles the selected job’s output when available. Esc closes the window. Change these shortcuts in **Configuration → Keyboard → Shortcuts**.
 
 Gentle Agents helpers: status, last step and the thread (Activity tab). With Gentle Shell 4.8+ the list comes from its Desktop channel (`list_subagents` and live `agents_update`), with each helper's model, tokens and cost (an in-flight helper's cost reads "unavailable" until known), and **Stop** cancels it host-side (`cancel_subagent`); the thread, prompt and live progress still come from Shell's `gentle-agents` activity widget, joined by task id. In the Command center, a session's context lists its subagents; choose one to see what it does, and **Open Agents** there opens this window on it.
 

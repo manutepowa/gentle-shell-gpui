@@ -333,8 +333,8 @@ struct AgentsHost {
 }
 
 impl Render for AgentsHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let overlay = SessionView::agents_overlay(&self.session, cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let overlay = SessionView::agents_overlay(&self.session, window, cx);
         div()
             .relative()
             .size_full()
@@ -581,8 +581,8 @@ struct DockHost {
 }
 
 impl Render for DockHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let overlay = SessionView::agents_overlay(&self.session, cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let overlay = SessionView::agents_overlay(&self.session, window, cx);
         div()
             .relative()
             .size_full()
@@ -666,6 +666,113 @@ fn answer(view: &Entity<SessionView>, cx: &mut VisualTestContext, data: Value) {
         cx.notify();
     });
     cx.run_until_parked();
+}
+
+fn panel_keys(view: &Entity<SessionView>, cx: &mut VisualTestContext) {
+    view.update(cx, |v, cx| v.enable_test_composer(cx));
+    cx.update(|_, cx| crate::app::bind_keys_from(gentle_core::keymap::Keymap::default(), cx));
+    view.update_in(cx, |v, window, cx| v.focus_composer(window, cx));
+    cx.run_until_parked();
+    cx.simulate_input("draft");
+    assert_eq!(composer_text(view, cx), "draft");
+}
+
+#[gpui::test]
+fn agents_keys_open_jobs_and_cycle_tabs_without_editing_the_draft(cx: &mut TestAppContext) {
+    let (view, cx) = three_jobs(cx);
+    panel_keys(&view, cx);
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-shift-j"
+    } else {
+        "ctrl-shift-j"
+    });
+    assert!(!drawn(cx, "agents-overlay"));
+    cx.simulate_keystrokes("alt-shift-.");
+    assert!(drawn(cx, "job-row-job-new"));
+    cx.simulate_keystrokes("right");
+    assert!(drawn(cx, "agents-detail"));
+    view.read_with(cx, |v, _| assert!(v.agents_panel.tab == AgentsTab::Agents));
+    let list_focus = cx.update(|window, cx| window.focused(cx).unwrap());
+    click(cx, "agents-detail");
+    cx.update(|window, _| assert!(!list_focus.is_focused(window)));
+    cx.simulate_keystrokes("right");
+    assert!(drawn(cx, "agents-left"));
+    cx.update(|window, _| assert!(list_focus.is_focused(window), "tab should focus its list"));
+    view.read_with(cx, |v, _| {
+        assert!(v.agents_panel.tab == AgentsTab::Activity)
+    });
+    cx.simulate_keystrokes("left left");
+    assert!(drawn(cx, "job-row-job-new"));
+    cx.simulate_keystrokes("escape");
+    assert!(!drawn(cx, "agents-overlay"));
+    cx.update(|window, cx| assert!(view.read(cx).keyboard_target(cx).is_focused(window)));
+    cx.simulate_input("x");
+    assert_eq!(composer_text(&view, cx), "draftx");
+}
+
+// Linux GPUI folds Shift into the punctuation produced by the layout.
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn agents_keys_open_jobs_with_shifted_period_on_us_and_spanish_layouts(cx: &mut TestAppContext) {
+    let (view, cx) = three_jobs(cx);
+    panel_keys(&view, cx);
+    for key in ["alt->", "alt-:"] {
+        cx.simulate_keystrokes(key);
+        assert!(drawn(cx, "job-row-job-new"), "{key}");
+        cx.simulate_keystrokes("escape");
+        assert!(!drawn(cx, "agents-overlay"));
+    }
+    assert_eq!(composer_text(&view, cx), "draft");
+}
+
+#[gpui::test]
+fn agents_keys_choose_a_job_in_display_order_and_toggle_its_output(cx: &mut TestAppContext) {
+    let (view, cx) = three_jobs(cx);
+    panel_keys(&view, cx);
+    view.update(cx, |v, cx| v.open_agents_panel(AgentsTab::Jobs, cx));
+    assert!(drawn(cx, "job-row-job-new"));
+    cx.simulate_keystrokes("down down up enter");
+    assert!(drawn(cx, "job-output"));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.desktop.output().job().unwrap().id, "job-mid")
+    });
+    cx.simulate_keystrokes("enter");
+    assert!(!drawn(cx, "job-output"));
+    assert_eq!(composer_text(&view, cx), "draft");
+    assert_eq!(sent_prompts(&view, cx), 0);
+}
+
+#[gpui::test]
+fn agents_keys_choose_a_helper_and_open_its_activity(cx: &mut TestAppContext) {
+    let (view, cx) = agents_host(cx);
+    panel_keys(&view, cx);
+    view.update(cx, |v, cx| {
+        let activity = json!({
+            "schema": gentle_core::activity::SCHEMA,
+            "tasks": [
+                {"summary": {"id": "t1", "agent": "scout", "status": "done"}},
+                {"summary": {"id": "t2", "agent": "worker", "status": "done"},
+                 "thread": {"items": [{"kind": "text", "text": "Second answer"}]}}
+            ],
+        });
+        v.activity.agents = gentle_core::activity::parse(&[activity.to_string()]);
+        cx.notify();
+    });
+    let toggle = if cfg!(target_os = "macos") {
+        "cmd-shift-a"
+    } else {
+        "ctrl-shift-a"
+    };
+    cx.simulate_keystrokes(toggle);
+    assert!(drawn(cx, "agents-overlay"));
+    cx.simulate_keystrokes("down enter");
+    assert!(drawn(cx, "agent-thread"));
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.agents_panel.selected.as_deref(), Some("t2"))
+    });
+    cx.simulate_keystrokes(toggle);
+    assert!(!drawn(cx, "agents-overlay"));
+    assert_eq!(composer_text(&view, cx), "draft");
 }
 
 #[gpui::test]
@@ -6393,6 +6500,58 @@ fn type_in_composer(view: &Entity<SessionView>, cx: &mut VisualTestContext, text
         });
     });
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn keyboard_scroll_down_from_composer(cx: &mut TestAppContext) {
+    check_keyboard_scroll(cx, "alt-shift-j", 0.5);
+}
+
+#[gpui::test]
+fn keyboard_scroll_up_from_composer(cx: &mut TestAppContext) {
+    check_keyboard_scroll(cx, "alt-shift-k", -0.5);
+}
+
+fn check_keyboard_scroll(cx: &mut TestAppContext, keys: &str, fraction: f32) {
+    let (view, cx) = rooted_tab(cx);
+    cx.update(|_, cx| crate::app::bind_app_shortcuts(cx));
+    view.update(cx, |view, cx| {
+        view.enable_test_composer(cx);
+        for n in 0..60 {
+            view.transcript
+                .items
+                .push(gentle_core::transcript::Item::User {
+                    text: format!("question {n}"),
+                    images: Vec::new(),
+                });
+        }
+        view.sync_view(cx);
+        cx.notify();
+    });
+    type_in_composer(&view, cx, "draft");
+    let state = view.read_with(cx, |view, _| view.list.state());
+    view.update(cx, |_, cx| {
+        state.scroll_to(gpui_kit::ListOffset {
+            item_ix: 30,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let viewport = state.viewport_bounds();
+    assert!(viewport.size.height > px(0.));
+    // Measuring previously unseen rows changes the scrollbar estimate. Track
+    // a row that stays on screen instead.
+    let row = (30..60)
+        .find(|&ix| state.bounds_for_item(ix).unwrap().bottom() >= viewport.center().y)
+        .unwrap();
+    let top = || state.bounds_for_item(row).unwrap().top();
+    let before = top();
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+    assert_eq!(before - top(), viewport.size.height * fraction);
+    cx.simulate_input("!");
+    assert_eq!(composer_text(&view, cx), "draft!");
 }
 
 /// The prompts the conversation holds: what a send would have added.

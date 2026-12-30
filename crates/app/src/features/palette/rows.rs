@@ -499,6 +499,39 @@ mod tests {
     }
 
     #[gpui::test]
+    fn half_pages_leave_the_palette_query_and_choice_alone(cx: &mut TestAppContext) {
+        let recent = (0..40)
+            .map(|i| PathBuf::from(format!("/x/project-{i}")))
+            .collect();
+        let (view, cx) = open(cx, Category::Workspaces, Vec::new(), recent);
+        cx.update(|_, cx| crate::app::bind_app_shortcuts(cx));
+        search(&view, "project", cx);
+        cx.run_until_parked();
+        let scroll = view.read_with(cx, |v, _| v.scroll.clone());
+        let half = scroll.bounds().size.height * 0.5;
+        assert!(half > gpui_kit::px(0.) && scroll.max_offset().y > half);
+        let choice = view.read_with(cx, |v, _| v.rows[v.selected].action.clone());
+        let ran = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = ran.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, event: &PaletteEvent, _| {
+                if let PaletteEvent::Run(action) = event {
+                    seen.borrow_mut().push(action.clone());
+                }
+            })
+            .detach();
+        });
+        for (key, y) in [("alt-shift-j", -half), ("alt-shift-k", gpui_kit::px(0.))] {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            assert_eq!(scroll.offset().y, y);
+            assert_eq!(query(&view, cx), "project");
+        }
+        cx.simulate_keystrokes("enter");
+        assert_eq!(*ran.borrow(), [choice]);
+    }
+
+    #[gpui::test]
     fn unfiltered_switcher_keeps_sidebar_order_and_original_targets(cx: &mut TestAppContext) {
         let rows = [(0, "A"), (2, "C"), (1, "B")]
             .into_iter()

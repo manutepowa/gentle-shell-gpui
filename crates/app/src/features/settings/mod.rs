@@ -295,6 +295,9 @@ impl SettingsView {
                 let owner = workspace.downgrade();
                 let settings = cx.weak_entity();
                 cx.intercept_keystrokes(move |event, window, cx| {
+                    if window.default_prevented() {
+                        return;
+                    }
                     if owner
                         .upgrade()
                         .is_none_or(|ws| ws.read(cx).floating_terminal_visible())
@@ -428,6 +431,11 @@ impl SettingsView {
     /// gentle-shell can start, as of the Setup & requirements checklist.
     pub fn setup_usable(&self, cx: &App) -> bool {
         self.setup.read(cx).usable()
+    }
+
+    /// The workspace hosts the focus path shared by compact and wide settings.
+    pub(crate) fn body_scroll(&self) -> &ScrollHandle {
+        &self.body_scroll
     }
 
     /// How far the body is scrolled; used by tests to check its scrollbar

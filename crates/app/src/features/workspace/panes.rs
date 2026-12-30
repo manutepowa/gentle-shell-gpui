@@ -375,7 +375,16 @@ impl Workspace {
                     });
                 }
             }
-            SessionEvent::AgentsPanelChanged => cx.notify(),
+            SessionEvent::AgentsPanelChanged => {
+                // Both close buttons and Toggle Agents remove the focused
+                // column. A background panel must never take the keyboard.
+                if !session.read(cx).agents_panel_open()
+                    && session.read(cx).agents_panel_has_focus(window, cx)
+                {
+                    self.focus_active(window, cx);
+                }
+                cx.notify();
+            }
             // For the Command center, which listens to the one it borrowed.
             SessionEvent::Dictated(_) => {}
             SessionEvent::OpenAgentActivity(helper) => {

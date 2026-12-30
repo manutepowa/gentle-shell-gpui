@@ -286,6 +286,37 @@ fn a_pasted_path_goes_there_on_enter(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn half_page_keeps_the_filtered_entry_and_query(cx: &mut TestAppContext) {
+    use gpui_kit::Focusable as _;
+
+    let root = temp("scroll");
+    for i in 0..100 {
+        std::fs::write(root.0.join(format!("file-{i:03}")), "").unwrap();
+    }
+    let (view, cx) = open(cx, root.0.clone());
+    cx.update(|_, cx| crate::app::bind_app_shortcuts(cx));
+    cx.simulate_input("file");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    let scroll = view.read_with(cx, |this, _| this.scroll.0.borrow().base_handle.clone());
+    let half = scroll.bounds().size.height * 0.5;
+    assert!(half > px(0.) && scroll.max_offset().y > half);
+    let start = scroll.offset().y;
+    for (keys, y) in [("alt-shift-j", start - half), ("alt-shift-k", start)] {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        assert_eq!(scroll.offset().y, y);
+        cx.update(|window, cx| {
+            let explorer = view.read(cx);
+            assert!(explorer.filter.focus_handle(cx).is_focused(window));
+            assert_eq!(explorer.filter.read(cx).value(), "file");
+            assert_eq!(explorer.selected_entry().unwrap().name, "file-001");
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn a_long_folder_draws_the_rows_in_view_and_follows_the_selection(cx: &mut TestAppContext) {
     let root = temp("long");
     for i in 0..300 {

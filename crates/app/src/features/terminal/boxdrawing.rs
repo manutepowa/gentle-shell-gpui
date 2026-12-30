@@ -345,18 +345,71 @@ const BLOCKS: [Fills; 32] = [
     pair(block(0.5, 0., 0.5, 0.5, 1.), block(0., 0.5, 1., 0.5, 1.)), // ▟ upper right, lower left and lower right
 ];
 
-/// What `c` draws: the lines of a box-drawing character, or the fills of a
-/// Block Element.
+/// Kitty GitGraph symbols combine straight tracks, rounded turns and commits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Track {
+    Horizontal,
+    Vertical,
+    UpLeft,
+    UpRight,
+    DownLeft,
+    DownRight,
+    Commit { up: bool, hollow: bool },
+}
+
+/// Only claim the configured GitGraph symbols: other fonts reuse this range.
+fn git_graph(c: char) -> Option<&'static [Track]> {
+    use Track::*;
+    Some(match c as u32 {
+        0xf5d0 => &[Horizontal],
+        0xf5d1 => &[Vertical],
+        0xf5d7 => &[DownLeft],
+        0xf5d8 => &[UpRight],
+        0xf5d9 => &[UpLeft],
+        0xf5da => &[Vertical, UpRight],
+        0xf5db => &[Vertical, DownRight],
+        0xf5dd => &[Vertical, UpLeft],
+        0xf5de => &[Vertical, DownLeft],
+        0xf5e0 => &[Horizontal, DownLeft],
+        0xf5e1 => &[Horizontal, DownRight],
+        0xf5e3 => &[Horizontal, UpLeft],
+        0xf5e5 => &[UpRight, UpLeft],
+        0xf5e6 => &[Vertical, UpRight, UpLeft],
+        0xf5f6 => &[Commit {
+            up: false,
+            hollow: false,
+        }],
+        0xf5f7 => &[Commit {
+            up: false,
+            hollow: true,
+        }],
+        0xf5fa => &[Commit {
+            up: true,
+            hollow: false,
+        }],
+        0xf5fb => &[Commit {
+            up: true,
+            hollow: true,
+        }],
+        _ => return None,
+    })
+}
+
+/// What the pane draws in place of a font glyph.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Shape {
     Lines(Glyph),
     Fill(Fills),
+    GitGraph(&'static [Track]),
 }
 
 /// What `c` draws, if the pane draws it itself.
 pub(crate) fn shape(c: char) -> Option<Shape> {
     if let Some(lines) = lines(c) {
         return Some(Shape::Lines(lines));
+    }
+    if let Some(tracks) = git_graph(c) {
+        return Some(Shape::GitGraph(tracks));
     }
     let index = (c as u32).checked_sub(0x2580)?;
     (index < BLOCKS.len() as u32).then(|| Shape::Fill(BLOCKS[index as usize]))
@@ -597,8 +650,76 @@ fn bounds(block: Block, cell: Size<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-/// Paints what a cell holds, `at` its corner, in its color: the lines of a
-/// box-drawing character, or the fills of a Block Element.
+fn paint_git_graph(
+    tracks: &[Track],
+    cell: Size<Pixels>,
+    color: Hsla,
+    at: Point<Pixels>,
+    window: &mut Window,
+) {
+    use Track::*;
+    let width = px((f32::from(cell.height) / 16.).round().max(1.));
+    let center = at + point(cell.width / 2., cell.height / 2.);
+    let top = point(center.x, at.y);
+    let bottom = point(center.x, at.y + cell.height);
+    let left = point(at.x, center.y);
+    let right = point(at.x + cell.width, center.y);
+    let mut path = PathBuilder::stroke(width);
+    for &track in tracks {
+        match track {
+            Horizontal => {
+                path.move_to(left);
+                path.line_to(right);
+            }
+            Vertical => {
+                path.move_to(top);
+                path.line_to(bottom);
+            }
+            UpLeft | UpRight | DownLeft | DownRight => {
+                let from = if matches!(track, UpLeft | UpRight) {
+                    top
+                } else {
+                    bottom
+                };
+                let to = if matches!(track, UpLeft | DownLeft) {
+                    left
+                } else {
+                    right
+                };
+                path.move_to(from);
+                path.curve_to(to, center);
+            }
+            Commit { up, hollow } => {
+                let diameter = cell.width.min(cell.height) * 0.8;
+                let radius = diameter / 2.;
+                let bounds = Bounds::new(
+                    point(center.x - radius, center.y - radius),
+                    size(diameter, diameter),
+                );
+                let node = if hollow {
+                    gpui_kit::outline(bounds, color, gpui_kit::BorderStyle::Solid)
+                        .border_widths(width)
+                } else {
+                    fill(bounds, color)
+                };
+                window.paint_quad(node.corner_radii(radius));
+                // Stop inside the rim so the hollow center stays transparent.
+                let join = radius - width / 2.;
+                if up {
+                    path.move_to(top);
+                    path.line_to(point(center.x, center.y - join));
+                }
+                path.move_to(point(center.x, center.y + join));
+                path.line_to(bottom);
+            }
+        }
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
+/// Paints what a cell holds, `at` its corner, in its color.
 pub(crate) fn paint(
     shape: Shape,
     cell: Size<Pixels>,
@@ -607,6 +728,7 @@ pub(crate) fn paint(
     window: &mut Window,
 ) {
     match shape {
+        Shape::GitGraph(tracks) => paint_git_graph(tracks, cell, color, at, window),
         Shape::Lines(glyph) => {
             for stroke in strokes(glyph, cell) {
                 let mut path = PathBuilder::stroke(stroke.width);

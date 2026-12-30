@@ -146,6 +146,67 @@ fn panel_shell() -> Div {
         .shadow_sm()
 }
 
+/// Paint clockwise from noon. An empty session has a neutral track, not a slice.
+fn token_ring(mut segments: [(u64, Hsla); 4], cx: &App) -> Div {
+    use std::f32::consts::TAU;
+    let total = segments
+        .iter()
+        .fold(0_u64, |sum, (n, _)| sum.saturating_add(*n));
+    if total == 0 {
+        segments[0] = (1, ui::border_strong());
+    }
+    let ring = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let center = bounds.center();
+            let width = bounds.size.width / 12.;
+            let radius = (bounds.size.width - width) / 2.;
+            let mut start = 0.;
+            for (count, color) in segments {
+                if count == 0 {
+                    continue;
+                }
+                let sweep = TAU * (count as f32 / total.max(1) as f32);
+                let steps = (120. * sweep / TAU).ceil().max(1.) as usize;
+                let mut path = PathBuilder::stroke(width);
+                for i in 0..=steps {
+                    let angle: f32 = start + sweep * i as f32 / steps as f32;
+                    let p = point(
+                        center.x + radius * angle.sin(),
+                        center.y - radius * angle.cos(),
+                    );
+                    if i == 0 {
+                        path.move_to(p);
+                    } else {
+                        path.line_to(p);
+                    }
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+                start += sweep;
+            }
+        },
+    )
+    .absolute()
+    .inset_0();
+    v_flex()
+        .relative()
+        .flex_none()
+        .size(rems(96. / 16.))
+        .items_center()
+        .justify_center()
+        .child(ring)
+        .child(
+            div()
+                .text_size(rems(18. / 16.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ui::fg())
+                .child(gentle_core::transcript::format_tokens(total)),
+        )
+        .child(language::text(cx, "usage.stats.chart.tokens_unit"))
+}
+
 fn panel_card(name: String, count: String, bar: Option<Div>, rows: Vec<AnyElement>) -> Div {
     panel_shell()
         .child(
@@ -718,17 +779,13 @@ impl SessionView {
         let sections = self.desktop.sections();
         let stats = sections.stats();
         let cost = sections.cost();
-        let money = |amount: f64| {
-            let suffix = if cost.is_some_and(|c| c.subscription) {
-                " sub"
-            } else {
-                ""
-            };
-            format!("${amount:.3}{suffix}")
-        };
+        let plan = cost
+            .filter(|c| c.subscription)
+            .map(|_| language::text(cx, "session.stats.subscription"));
         let total = stats
-            .map(|s| money(s.cost))
-            .or_else(|| cost.map(|c| money(c.total)))
+            .map(|s| s.cost)
+            .or_else(|| cost.map(|c| c.total))
+            .map(|amount| format!("${amount:.3}"))
             .or_else(|| {
                 self.usage
                     .session_stats
@@ -741,9 +798,14 @@ impl SessionView {
         let folded = self.todo.panel_stats_folded;
         let header = h_flex()
             .id("todo-panel-stats-toggle")
+            .role(Role::Button)
+            .aria_label(language::text(cx, "session.stats.title"))
+            .aria_expanded(!folded)
             .px_2()
-            .py_1()
+            .py_1p5()
             .gap_1p5()
+            .text_sm()
+            .text_color(ui::fg())
             .rounded_lg()
             .cursor_pointer()
             .hover(|d| d.bg(ui::surface_hover()))
@@ -756,6 +818,29 @@ impl SessionView {
                 }),
             )
             .child(
+                Icon::new(IconName::ChartColumn)
+                    .small()
+                    .text_color(ui::purple()),
+            )
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(language::text(cx, "session.stats.title")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .text_color(ui::muted())
+                    .children(sections.active_profile().map(|profile| profile.to_owned())),
+            )
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(total))
+            .when_some(plan.clone(), |d, plan| {
+                d.child(div().text_xs().text_color(ui::muted()).child(plan))
+            })
+            .child(
                 Icon::new(if folded {
                     IconName::ChevronRight
                 } else {
@@ -763,21 +848,6 @@ impl SessionView {
                 })
                 .xsmall()
                 .text_color(ui::muted()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui::muted())
-                    .child(language::text(cx, "session.stats.title")),
-            )
-            .child(
-                div()
-                    .font_family(ui::mono())
-                    .text_size(ui::code_rems(11.))
-                    .text_color(ui::fg())
-                    .child(total.clone()),
             );
         let card = panel_shell().child(header);
         if folded {
@@ -785,60 +855,112 @@ impl SessionView {
         }
         let mut body = v_flex()
             .id("todo-panel-stats-body")
-            .max_h(rems(180. / 16.))
+            .max_h(rems(288. / 16.))
             .scroll_y()
             .px_2()
-            .pb_1()
-            .gap_0p5()
-            .text_size(rems(11.5 / 16.))
-            .text_color(ui::fg());
-        let row = |key, value: String| {
-            h_flex()
-                .flex_none()
-                .gap_2()
-                .child(div().text_color(ui::muted()).child(language::text(cx, key)))
-                .child(div().flex_1().min_w_0().truncate().child(value))
-        };
-        if let Some(profile) = sections.active_profile() {
-            body = body.child(row("session.stats.profile", profile.to_owned()));
-        }
+            .py_2()
+            .gap_3()
+            .text_xs()
+            .text_color(ui::muted());
         let Some(stats) = stats else {
             return card.child(body.child(language::text(cx, "session.details.unavailable")));
         };
-        let turns = |n: u64| {
-            let unit = language::text(
+        let parts = [
+            (
+                stats.input,
+                ui::purple(),
+                Some(IconName::ArrowDown),
+                "session.stats.input",
+            ),
+            (
+                stats.output,
+                ui::teal(),
+                Some(IconName::ArrowUp),
+                "session.stats.output",
+            ),
+            (
+                stats.cache_read,
+                ui::info(),
+                None,
+                "session.details.cache_read",
+            ),
+            (
+                stats.cache_write,
+                ui::champagne(),
+                None,
+                "session.details.cache_write",
+            ),
+        ];
+        let segments = parts
+            .each_ref()
+            .map(|(count, color, _, _)| (*count, *color));
+        let mut legend = v_flex().flex_1().min_w_0();
+        for (i, (count, color, icon, key)) in parts.into_iter().enumerate() {
+            if key == "session.details.cache_write" && count == 0 {
+                continue;
+            }
+            let marker = match icon {
+                Some(icon) => Icon::new(icon).small().text_color(color).into_any_element(),
+                None => div()
+                    .mx(rems(3. / 16.))
+                    .size(rems(10. / 16.))
+                    .rounded_full()
+                    .bg(color)
+                    .into_any_element(),
+            };
+            legend = legend.child(
+                h_flex()
+                    .gap_1()
+                    .when(i > 0, |d| {
+                        d.mt_2().pt_2().border_t_1().border_color(ui::border())
+                    })
+                    .child(marker)
+                    .child(div().flex_1().min_w_0().child(language::text(cx, key)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(ui::fg())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format_tokens(count)),
+                    ),
+            );
+        }
+        body = body
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_3()
+                    .child(token_ring(segments, cx))
+                    .child(legend),
+            )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .justify_between()
+                    .child(language::text(cx, "session.stats.cache_hit"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui::warning())
+                            .child(
+                                stats.cache_hit_rate.map_or_else(
+                                    || "—".into(),
+                                    |rate| format!("{:.0}%", rate * 100.),
+                                ),
+                            ),
+                    ),
+            );
+        let turn_unit = |n: u64| {
+            language::text(
                 cx,
                 if n == 1 {
                     "session.stats.turn.one"
                 } else {
                     "session.stats.turn.other"
                 },
-            );
-            format!("{n} {unit}")
+            )
         };
-        body = body
-            .child(row(
-                "session.stats.spent",
-                format!(
-                    "{total} · {} · {}",
-                    turns(stats.turns),
-                    ui::format_duration(stats.duration_ms)
-                ),
-            ))
-            .child(row(
-                "session.agents.usage.tokens",
-                language::text(cx, "session.stats.tokens")
-                    .replacen("{}", &format_tokens(stats.input), 1)
-                    .replace("{}", &format_tokens(stats.output)),
-            ));
-        if let Some(rate) = stats.cache_hit_rate {
-            body = body.child(row(
-                "session.stats.cache_label",
-                language::text(cx, "session.stats.cache")
-                    .replacen("{}", &format!("{:.0}", rate * 100.), 1)
-                    .replace("{}", &format_tokens(stats.cache_read)),
-            ));
-        }
         let unit = language::text(
             cx,
             if stats.tool_calls == 1 {
@@ -847,27 +969,100 @@ impl SessionView {
                 "session.stats.call.other"
             },
         );
-        let mut calls = format!("{} {unit}", stats.tool_calls);
-        if stats.tool_errors > 0 {
-            calls.push_str(" · ");
-            calls.push_str(
-                &language::text(cx, "session.stats.failed")
-                    .replace("{}", &stats.tool_errors.to_string()),
+        let metric = |icon: AnyElement, value: String, unit: Option<String>| {
+            h_flex()
+                .flex_none()
+                .gap_1()
+                .child(icon)
+                .child(div().text_sm().text_color(ui::fg()).child(value))
+                .children(unit)
+        };
+        let clock = div()
+            .relative()
+            .size(rems(14. / 16.))
+            .rounded_full()
+            .border_1()
+            .border_color(ui::muted())
+            .child(
+                div()
+                    .absolute()
+                    .top(rems(2. / 16.))
+                    .left(rems(6. / 16.))
+                    .size(rems(4. / 16.))
+                    .border_l_1()
+                    .border_b_1()
+                    .border_color(ui::muted()),
             );
-        }
-        body = body.child(row("session.stats.tools", calls));
+        body = body.child(
+            h_flex()
+                .flex_none()
+                .flex_wrap()
+                .justify_between()
+                .gap_2()
+                .border_t_1()
+                .border_color(ui::border())
+                .pt_3()
+                .child(metric(
+                    clock.into_any_element(),
+                    ui::format_duration(stats.duration_ms),
+                    None,
+                ))
+                .child(metric(
+                    Icon::new(IconName::ArrowLeftRight)
+                        .small()
+                        .into_any_element(),
+                    stats.turns.to_string(),
+                    Some(turn_unit(stats.turns)),
+                ))
+                .child(metric(
+                    Icon::new(IconName::Wrench).small().into_any_element(),
+                    stats.tool_calls.to_string(),
+                    Some(unit),
+                ))
+                .when(stats.tool_errors > 0, |d| {
+                    d.child(
+                        div().text_color(ui::danger()).child(
+                            language::text(cx, "session.stats.failed")
+                                .replace("{}", &stats.tool_errors.to_string()),
+                        ),
+                    )
+                }),
+        );
         for model in &stats.models {
+            let mut summary = format!(
+                "{} {} · {} · ${:.3}",
+                model.turns,
+                turn_unit(model.turns),
+                format_tokens(model.tokens),
+                model.cost
+            );
+            if let Some(plan) = &plan {
+                summary.push(' ');
+                summary.push_str(plan);
+            }
             body = body.child(
                 v_flex()
                     .flex_none()
-                    .pt_1()
-                    .child(div().truncate().child(model.model.clone()))
-                    .child(div().text_color(ui::muted()).child(format!(
-                        "{} · {} · {}",
-                        turns(model.turns),
-                        format_tokens(model.tokens),
-                        money(model.cost)
-                    ))),
+                    .gap_1()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(ui::border())
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(language::text(cx, "session.details.model"))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_right()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(ui::fg())
+                                    .child(model.model.clone()),
+                            ),
+                    )
+                    .child(div().text_right().child(summary)),
             );
         }
         card.child(body)

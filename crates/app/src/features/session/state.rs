@@ -445,6 +445,8 @@ pub(super) struct TodoIsland {
     /// When a click outside folded the list: the same click must not open
     /// it again when it lands on the control that toggles it.
     pub(super) folded_outside_at: Option<Instant>,
+    /// The pinned Stats card shows only its header and cost.
+    pub(super) panel_stats_folded: bool,
     /// The panel lists every helper and job, not just the first few.
     pub(super) panel_all: bool,
     /// The panel's Tasks card lists a long list whole.
@@ -468,6 +470,7 @@ impl Default for TodoIsland {
             panel_shown: Default::default(),
             panel_floats: Default::default(),
             folded_outside_at: None,
+            panel_stats_folded: false,
             panel_all: false,
             panel_all_tasks: false,
             board_folded: false,

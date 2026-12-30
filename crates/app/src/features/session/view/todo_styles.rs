@@ -134,7 +134,7 @@ fn heading(progress: Progress, cx: &App) -> Div {
 
 /// One of the panel's floating cards: a quiet header (name, count, an
 /// optional progress bar), then its rows.
-fn panel_card(name: String, count: String, bar: Option<Div>, rows: Vec<AnyElement>) -> Div {
+fn panel_shell() -> Div {
     v_flex()
         .flex_none()
         .p_1p5()
@@ -144,6 +144,10 @@ fn panel_card(name: String, count: String, bar: Option<Div>, rows: Vec<AnyElemen
         .border_1()
         .border_color(ui::border_strong().opacity(0.5))
         .shadow_sm()
+}
+
+fn panel_card(name: String, count: String, bar: Option<Div>, rows: Vec<AnyElement>) -> Div {
+    panel_shell()
         .child(
             h_flex()
                 .px_2()
@@ -708,12 +712,173 @@ impl SessionView {
         )
     }
 
-    /// The panel column has something to show: tasks, helpers or jobs.
+    fn panel_stats(&self, cx: &mut Context<Self>) -> Div {
+        use gentle_core::transcript::format_tokens;
+
+        let sections = self.desktop.sections();
+        let stats = sections.stats();
+        let cost = sections.cost();
+        let money = |amount: f64| {
+            let suffix = if cost.is_some_and(|c| c.subscription) {
+                " sub"
+            } else {
+                ""
+            };
+            format!("${amount:.3}{suffix}")
+        };
+        let total = stats
+            .map(|s| money(s.cost))
+            .or_else(|| cost.map(|c| money(c.total)))
+            .or_else(|| {
+                self.usage
+                    .session_stats
+                    .as_ref()?
+                    .iter()
+                    .find(|(key, _)| *key == "session.details.reported_cost")
+                    .map(|(_, value)| value.clone())
+            })
+            .unwrap_or_else(|| "—".into());
+        let folded = self.todo.panel_stats_folded;
+        let header = h_flex()
+            .id("todo-panel-stats-toggle")
+            .px_2()
+            .py_1()
+            .gap_1p5()
+            .rounded_lg()
+            .cursor_pointer()
+            .hover(|d| d.bg(ui::surface_hover()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.todo.panel_stats_folded = !this.todo.panel_stats_folded;
+                    cx.notify();
+                }),
+            )
+            .child(
+                Icon::new(if folded {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .xsmall()
+                .text_color(ui::muted()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(ui::muted())
+                    .child(language::text(cx, "session.stats.title")),
+            )
+            .child(
+                div()
+                    .font_family(ui::mono())
+                    .text_size(ui::code_rems(11.))
+                    .text_color(ui::fg())
+                    .child(total.clone()),
+            );
+        let card = panel_shell().child(header);
+        if folded {
+            return card;
+        }
+        let mut body = v_flex()
+            .id("todo-panel-stats-body")
+            .max_h(rems(180. / 16.))
+            .scroll_y()
+            .px_2()
+            .pb_1()
+            .gap_0p5()
+            .text_size(rems(11.5 / 16.))
+            .text_color(ui::fg());
+        let row = |key, value: String| {
+            h_flex()
+                .flex_none()
+                .gap_2()
+                .child(div().text_color(ui::muted()).child(language::text(cx, key)))
+                .child(div().flex_1().min_w_0().truncate().child(value))
+        };
+        if let Some(profile) = sections.active_profile() {
+            body = body.child(row("session.stats.profile", profile.to_owned()));
+        }
+        let Some(stats) = stats else {
+            return card.child(body.child(language::text(cx, "session.details.unavailable")));
+        };
+        let turns = |n: u64| {
+            let unit = language::text(
+                cx,
+                if n == 1 {
+                    "session.stats.turn.one"
+                } else {
+                    "session.stats.turn.other"
+                },
+            );
+            format!("{n} {unit}")
+        };
+        body = body
+            .child(row(
+                "session.stats.spent",
+                format!(
+                    "{total} · {} · {}",
+                    turns(stats.turns),
+                    ui::format_duration(stats.duration_ms)
+                ),
+            ))
+            .child(row(
+                "session.agents.usage.tokens",
+                language::text(cx, "session.stats.tokens")
+                    .replacen("{}", &format_tokens(stats.input), 1)
+                    .replace("{}", &format_tokens(stats.output)),
+            ));
+        if let Some(rate) = stats.cache_hit_rate {
+            body = body.child(row(
+                "session.stats.cache_label",
+                language::text(cx, "session.stats.cache")
+                    .replacen("{}", &format!("{:.0}", rate * 100.), 1)
+                    .replace("{}", &format_tokens(stats.cache_read)),
+            ));
+        }
+        let unit = language::text(
+            cx,
+            if stats.tool_calls == 1 {
+                "session.stats.call.one"
+            } else {
+                "session.stats.call.other"
+            },
+        );
+        let mut calls = format!("{} {unit}", stats.tool_calls);
+        if stats.tool_errors > 0 {
+            calls.push_str(" · ");
+            calls.push_str(
+                &language::text(cx, "session.stats.failed")
+                    .replace("{}", &stats.tool_errors.to_string()),
+            );
+        }
+        body = body.child(row("session.stats.tools", calls));
+        for model in &stats.models {
+            body = body.child(
+                v_flex()
+                    .flex_none()
+                    .pt_1()
+                    .child(div().truncate().child(model.model.clone()))
+                    .child(div().text_color(ui::muted()).child(format!(
+                        "{} · {} · {}",
+                        turns(model.turns),
+                        format_tokens(model.tokens),
+                        money(model.cost)
+                    ))),
+            );
+        }
+        card.child(body)
+    }
+
+    /// Whether there are tasks, helpers or jobs besides the pinned stats.
     pub(super) fn todo_panel_has_content(&self) -> bool {
         !self.todo.tasks.is_empty() || self.helpers_visible() || self.jobs_visible()
     }
 
-    /// C: a column beside the conversation, always open: the task list,
+    /// C: pinned stats above a scrolling column with the task list,
     /// then the helpers (subagents) and the background jobs, which leave
     /// their chips over the composer while it shows.
     pub(super) fn render_todo_panel(
@@ -722,8 +887,7 @@ impl SessionView {
         floats: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let shown =
-            self.todo_panel_has_content() && self.todo_style_now(rem_size, cx) == TodoStyle::Panel;
+        let shown = self.todo_style_now(rem_size, cx) == TodoStyle::Panel;
         self.todo.panel_shown.set(shown);
         self.todo.panel_floats.set(floats);
         if !shown {
@@ -944,10 +1108,13 @@ impl SessionView {
                 .flex_none()
                 .w(rems(PANEL_W / 16.))
                 .h_full()
+                .child(div().flex_none().px_3().pt_3().child(self.panel_stats(cx)))
                 .child(
                     v_flex()
                         .id("todo-panel-list")
-                        .size_full()
+                        .w_full()
+                        .flex_1()
+                        .min_h_0()
                         .scroll_y()
                         .py_3()
                         // Clear of the conversation's scroll rail, whose ticks

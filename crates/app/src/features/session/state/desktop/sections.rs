@@ -16,20 +16,21 @@ use gentle_core::commands::SlashCommand;
 use gentle_core::questionnaire;
 use gentle_core::tools::TodoTask;
 use pi_rpc::desktop_rpc::{
-    Capabilities, CommandSource, DesktopEvent, PendingQuestionKind, SessionContext,
-    SessionPendingQuestion, SessionSection, SessionSections,
+    Capabilities, CommandSource, DesktopEvent, PendingQuestionKind, SessionContext, SessionCost,
+    SessionPendingQuestion, SessionSection, SessionSections, SessionStats,
 };
 
 /// The event that carries the sections that changed.
 pub(in crate::features::session) const SESSION_SNAPSHOT: &str = "session_snapshot";
 
 /// The sections the tab reads. The others have their own sources here (the
-/// supervision lists, the Profiles screen, git, `get_session_stats` for the
-/// cost), so they are not asked. `profiles` is read only for the routes of
-/// the session's profile, which scope the plan-limits chip.
-pub(in crate::features::session) const SECTIONS: [SessionSection; 6] = [
+/// supervision lists, the Profiles screen, git). The pinned Stats card
+/// reads the session totals, subscription flag and active profile.
+pub(in crate::features::session) const SECTIONS: [SessionSection; 8] = [
     SessionSection::Context,
     SessionSection::Profiles,
+    SessionSection::Stats,
+    SessionSection::Cost,
     SessionSection::Todo,
     SessionSection::Activity,
     SessionSection::PendingQuestion,
@@ -134,6 +135,24 @@ impl Sections {
             .activity
             .as_ref()?
             .phase_label
+            .as_deref()
+    }
+
+    pub(in crate::features::session) fn stats(&self) -> Option<&SessionStats> {
+        self.current.as_ref()?.stats.as_ref()
+    }
+
+    pub(in crate::features::session) fn cost(&self) -> Option<&SessionCost> {
+        self.current.as_ref()?.cost.as_ref()
+    }
+
+    pub(in crate::features::session) fn active_profile(&self) -> Option<&str> {
+        self.current
+            .as_ref()?
+            .profiles
+            .as_ref()?
+            .as_ref()?
+            .active
             .as_deref()
     }
 
@@ -479,7 +498,7 @@ mod tests {
         let (mut desktop, send) = probe(MAIN);
         assert_eq!(
             params(&send),
-            json!({"sections": ["context", "profiles", "todo", "activity", "pendingQuestion", "commands"]})
+            json!({"sections": ["context", "profiles", "stats", "cost", "todo", "activity", "pendingQuestion", "commands"]})
         );
         desktop.ui(&snapshot(send.request.request_id(), 3, Some(session())));
         assert!(desktop.take_sections_changed());
@@ -535,7 +554,7 @@ mod tests {
         assert_eq!(sends.len(), 1, "a gap asks again");
         assert_eq!(
             params(&sends[0])["sections"].as_array().map(Vec::len),
-            Some(6)
+            Some(8)
         );
         let mut fresh = session();
         fresh["activity"]["phaseLabel"] = json!("verifying…");

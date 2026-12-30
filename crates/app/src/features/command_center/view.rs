@@ -1655,14 +1655,19 @@ impl CommandCenter {
         cx: &mut Context<Self>,
     ) -> Div {
         let said = said.trim();
-        let said = match self.all_said {
-            true => said.to_string(),
-            false => cut(said),
+        if self.collapsed_said.as_deref() != Some(said) {
+            self.collapsed_said = None;
+        }
+        let expanded = self.collapsed_said.is_none();
+        let more = said.lines().nth(SAID_LINES).is_some() || said.chars().nth(SAID_MOST).is_some();
+        let shown = if expanded {
+            said.to_string()
+        } else {
+            cut(said)
         };
-        let drawn = self.drawn_said(to, &said, cx);
-        let more = self.all_said || drawn.read(cx).is_clamped();
+        let drawn = self.drawn_said(to, &shown, cx);
         let markdown = prose(agent.downgrade(), &drawn);
-        let markdown = match self.all_said {
+        let markdown = match expanded {
             true => markdown,
             false => markdown.max_lines(SAID_LINES),
         };
@@ -1674,26 +1679,24 @@ impl CommandCenter {
                     .id("command-center-said")
                     .debug_selector(|| "command-center-said".into())
                     .role(Role::Paragraph)
-                    .aria_label(one_line(&without_marks(&said), SAID_MOST))
+                    .aria_label(one_line(&without_marks(&shown), SAID_MOST))
                     .min_w_0()
                     .child(markdown),
             )
             .when(more, |said| {
-                let label = match self.all_said {
+                let label = match expanded {
                     true => "command_center.said.less",
                     false => "command_center.said.more",
                 };
                 let more = button("command-center-said-more", language::text(cx, label));
-                said.child(
-                    h_flex().child(more.xsmall().ghost().on_click(cx.listener(
-                        |this, _, _, cx| {
-                            if this.pressed() {
-                                this.all_said = !this.all_said;
-                                cx.notify();
-                            }
-                        },
-                    ))),
-                )
+                said.child(h_flex().child(more.xsmall().ghost().on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if this.pressed() {
+                            this.collapsed_said = expanded.then(|| shown.clone());
+                            cx.notify();
+                        }
+                    },
+                ))))
             })
     }
 

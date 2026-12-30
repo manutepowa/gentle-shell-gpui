@@ -175,8 +175,8 @@ pub struct CommandCenter {
     reads_agent: Option<(WeakEntity<SessionView>, String)>,
     /// What the chosen session or subagent said, as Markdown.
     said: Option<Said>,
-    /// Whether all of it shows, not only its first lines.
-    all_said: bool,
+    /// Only the reply explicitly collapsed by the reader shows a preview.
+    collapsed_said: Option<String>,
     /// Whether all of what the agent told about its question shows.
     all_about: bool,
     /// The panel shows every task of a long list.
@@ -528,7 +528,7 @@ impl CommandCenter {
             counting: None,
             reads_agent: None,
             said: None,
-            all_said: false,
+            collapsed_said: None,
             all_about: false,
             all_tasks: false,
             all_resources: false,
@@ -1436,7 +1436,7 @@ impl CommandCenter {
         self.new_in = None;
         self.panel_scroll.set_offset(Point::default());
         self.note = None;
-        self.all_said = false;
+        self.collapsed_said = None;
         self.all_about = false;
         self.all_tasks = false;
         self.all_resources = false;

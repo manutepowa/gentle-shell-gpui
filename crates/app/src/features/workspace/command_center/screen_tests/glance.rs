@@ -256,8 +256,7 @@ fn eight_options_leave_the_rest_in_sight(cx: &mut TestAppContext) {
     }
 }
 
-/// S17: what a session said is drawn as Markdown in the panel, whose rest
-/// shows when asked for.
+/// S17: replies open in full as Markdown and can be collapsed individually.
 #[gpui::test]
 fn what_it_said_is_read_as_markdown(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
@@ -271,17 +270,23 @@ fn what_it_said_is_read_as_markdown(cx: &mut TestAppContext) {
     home.quiet_about("**");
     assert!(!home.shows("command-center-said-more"), "all of it shows");
     home.said(THREE, &"Another line\n\n".repeat(60));
+    // Make room for the button below the full reply.
+    home.resized(1500., 3000., 1.);
+    home.redraw();
+    let full = home.bounds("command-center-said").size.height;
+    home.click("command-center-said-more");
     home.redraw();
     let short = home.bounds("command-center-said").size.height;
+    assert!(full > short * 2.);
     home.click("command-center-said-more");
     home.redraw();
+    home.redraw();
+    assert_eq!(home.bounds("command-center-said").size.height, full);
+
+    home.click("command-center-said-more");
+    home.said(THREE, &"Next reply\n\n".repeat(60));
     home.redraw();
     assert!(home.bounds("command-center-said").size.height > short * 2.);
-    // As tall as all of it, to reach the button after it.
-    home.resized(1500., 3000., 1.);
-    home.click("command-center-said-more");
-    home.redraw();
-    assert_eq!(home.bounds("command-center-said").size.height, short);
 }
 
 /// S18: no toast says what the Command center shows while it does; from a

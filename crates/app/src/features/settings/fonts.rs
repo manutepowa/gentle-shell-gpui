@@ -96,14 +96,18 @@ fn format_size(size: f32) -> String {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum SizeField {
     LineHeight,
+    CellWidth,
+    Weight,
     Pixels(FontSlot),
 }
 
 impl SizeField {
-    const ALL: [Self; 3] = [
+    const ALL: [Self; 5] = [
         Self::LineHeight,
         Self::Pixels(FontSlot::Code),
         Self::Pixels(FontSlot::Terminal),
+        Self::CellWidth,
+        Self::Weight,
     ];
 
     fn index(self) -> usize {
@@ -116,6 +120,8 @@ impl SizeField {
     fn value(self, fonts: &Fonts) -> f32 {
         match self {
             Self::LineHeight => fonts.terminal_line_height(),
+            Self::CellWidth => fonts.terminal_cell_width(),
+            Self::Weight => fonts.terminal_weight(),
             Self::Pixels(slot) => fonts.size(slot),
         }
     }
@@ -123,6 +129,8 @@ impl SizeField {
     fn set(self, fonts: &mut Fonts, value: f32) {
         match self {
             Self::LineHeight => fonts.set_terminal_line_height(value),
+            Self::CellWidth => fonts.set_terminal_cell_width(value),
+            Self::Weight => fonts.set_terminal_weight(value),
             Self::Pixels(slot) => fonts.set_size(slot, value),
         }
     }
@@ -132,6 +140,8 @@ impl SizeField {
             text,
             match self {
                 Self::LineHeight => fonts::TERMINAL_LINE_HEIGHT,
+                Self::CellWidth => Fonts::CELL_WIDTH,
+                Self::Weight => Fonts::WEIGHT,
                 Self::Pixels(_) => MIN_SIZE..=MAX_SIZE,
             },
         )
@@ -144,6 +154,7 @@ impl SizeField {
 pub(super) enum Change {
     Family(FontSlot, Option<SharedString>),
     Size(SizeField, f32),
+    Ansi(bool),
 }
 
 impl Change {
@@ -154,12 +165,13 @@ impl Change {
         match self {
             Change::Family(slot, family) => fonts.set(*slot, family.clone()),
             Change::Size(slot, size) => slot.set(&mut fonts, *size),
+            Change::Ansi(before) => fonts.one_half_dark = *before,
         }
         fonts
     }
 
     /// The toast after the change, naming what `applied` now uses.
-    pub(super) fn message(&self, applied: &Fonts, height_message: &str) -> String {
+    pub(super) fn message(&self, applied: &Fonts, template: &str) -> String {
         match *self {
             Change::Family(slot, _) => match (applied.get(slot), slot) {
                 (Some(family), _) => {
@@ -171,8 +183,12 @@ impl Change {
                 (None, _) => format!("{} reset to default. Click to undo.", slot_label(slot)),
             },
             Change::Size(SizeField::LineHeight, _) => {
-                height_message.replace("{height}", &format_size(applied.terminal_line_height()))
+                template.replace("{height}", &format_size(applied.terminal_line_height()))
             }
+            Change::Size(field @ (SizeField::CellWidth | SizeField::Weight), _) => {
+                template.replace("{value}", &format_size(field.value(applied)))
+            }
+            Change::Ansi(_) => template.to_owned(),
             Change::Size(SizeField::Pixels(slot), _) => format!(
                 "{} size changed to {} px. Click to undo.",
                 slot_label(slot),
@@ -191,7 +207,7 @@ struct FontToast;
 pub(super) fn preview_fonts(
     applied: &Fonts,
     peek: Option<(FontSlot, Option<&str>)>,
-    texts: &[String; 3],
+    texts: &[String; SizeField::ALL.len()],
 ) -> Fonts {
     let mut fonts = applied.clone();
     if let Some((slot, family)) = peek {
@@ -230,9 +246,9 @@ pub(super) fn effective_family(
 pub(super) struct FontsUi {
     /// The text of each size field, in `SizeField::ALL` order; a valid one
     /// previews until Enter or leaving the field applies it.
-    texts: [String; 3],
+    texts: [String; SizeField::ALL.len()],
     /// Number inputs in `SizeField::ALL` order.
-    sizes: [Entity<InputState>; 3],
+    sizes: [Entity<InputState>; SizeField::ALL.len()],
     /// Whether the Reading Desk is expanded.
     pub(super) desk_open: bool,
     pub(super) open: Option<FontSlot>,
@@ -552,21 +568,31 @@ impl SettingsView {
         themes::apply_fonts(next, cx);
         // What the app really uses now: an uninstalled family is dropped.
         let applied = cx.global::<themes::Themes>().fonts.clone();
-        let note = Notification::info(change.message(
-            &applied,
-            &language::text(cx, "settings.appearance.fonts.height_changed"),
-        ))
-        .id::<FontToast>()
-        .on_click(move |_, window, cx| {
-            // The click runs inside the notice's own update; removing it
-            // now would read it, so wait for that update to end.
-            let change = change.clone();
-            window.defer(cx, move |window, cx| {
-                let current = cx.global::<themes::Themes>().fonts.clone();
-                themes::apply_fonts(change.revert(&current), cx);
-                window.remove_notification::<FontToast>(cx);
+        let template = match change {
+            Change::Size(SizeField::LineHeight, _) => {
+                language::text(cx, "settings.appearance.fonts.height_changed")
+            }
+            Change::Size(SizeField::CellWidth, _) => {
+                language::text(cx, "settings.appearance.fonts.width_changed")
+            }
+            Change::Size(SizeField::Weight, _) => {
+                language::text(cx, "settings.appearance.fonts.weight_changed")
+            }
+            Change::Ansi(_) => language::text(cx, "settings.appearance.fonts.ansi_changed"),
+            _ => String::new(),
+        };
+        let note = Notification::info(change.message(&applied, &template))
+            .id::<FontToast>()
+            .on_click(move |_, window, cx| {
+                // The click runs inside the notice's own update; removing it
+                // now would read it, so wait for that update to end.
+                let change = change.clone();
+                window.defer(cx, move |window, cx| {
+                    let current = cx.global::<themes::Themes>().fonts.clone();
+                    themes::apply_fonts(change.revert(&current), cx);
+                    window.remove_notification::<FontToast>(cx);
+                });
             });
-        });
         window.push_notification(note, cx);
     }
 
@@ -671,6 +697,30 @@ impl SettingsView {
             language::text(cx, "settings.appearance.fonts.line_height"),
             None,
             self.size_field(SizeField::LineHeight),
+        ));
+        rows.push(setting(
+            language::text(cx, "settings.appearance.fonts.cell_width"),
+            None,
+            self.size_field(SizeField::CellWidth),
+        ));
+        rows.push(setting(
+            language::text(cx, "settings.appearance.fonts.weight"),
+            None,
+            self.size_field(SizeField::Weight),
+        ));
+        rows.push(setting(
+            language::text(cx, "settings.appearance.fonts.ansi"),
+            Some(language::text(cx, "settings.appearance.fonts.ansi_hint").into()),
+            super::layout::switch(
+                "terminal-ansi",
+                applied.one_half_dark,
+                cx.listener(|this, on: &bool, window, cx| {
+                    let mut next = cx.global::<themes::Themes>().fonts.clone();
+                    let before = next.one_half_dark;
+                    next.one_half_dark = *on;
+                    this.apply_font_change(next, Change::Ansi(before), window, cx);
+                }),
+            ),
         ));
         rows
     }
@@ -905,7 +955,7 @@ mod tests {
         Window, anchored, div, point, px, rems, uniform_list,
     };
 
-    fn texts(fonts: &Fonts) -> [String; 3] {
+    fn texts(fonts: &Fonts) -> [String; SizeField::ALL.len()] {
         SizeField::ALL.map(|slot| format_size(slot.value(fonts)))
     }
 

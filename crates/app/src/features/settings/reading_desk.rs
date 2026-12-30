@@ -10,6 +10,7 @@ use gpui_kit::*;
 
 use super::SettingsView;
 use super::fonts::effective_family;
+use crate::features::terminal::{self, TerminalView};
 use crate::shared::themes::{self, FontSlot, Fonts, Themes};
 use crate::shared::{language, ui};
 
@@ -135,10 +136,14 @@ fn desk_tiles(fonts: &Fonts, default_interface: &SharedString, zoom: f32, cx: &A
             FontSlot::Code,
             language::text(cx, "settings.appearance.reading_desk.code"),
         )))
-        .child(terminal_tile(spec(
-            FontSlot::Terminal,
-            language::text(cx, "settings.appearance.reading_desk.terminal"),
-        )))
+        .child(terminal_tile(
+            spec(
+                FontSlot::Terminal,
+                language::text(cx, "settings.appearance.reading_desk.terminal"),
+            ),
+            fonts,
+            cx,
+        ))
 }
 
 /// The theme card's frame: a preview well over a caption naming the slot,
@@ -281,24 +286,53 @@ fn code_tile(spec: Spec) -> Div {
     tile(&spec, "O0 Il1 {}", None, preview, solid(t.bg))
 }
 
-fn terminal_tile(spec: Spec) -> Div {
-    let t = themes::term(|t| *t);
+fn terminal_tile(spec: Spec, fonts: &Fonts, cx: &App) -> Div {
+    let t = themes::term(|t| t.with_terminal_ansi(fonts.one_half_dark));
     let fg = solid(t.fg);
+    let mut face = font(spec.family.clone());
+    face.weight = FontWeight(fonts.terminal_weight());
+    let cell = TerminalView::measure_cell(
+        &face,
+        spec.size,
+        fonts.terminal_line_height(),
+        fonts.terminal_cell_width(),
+        cx.text_system(),
+    )
+    .size;
+    let icon = terminal::icon_family(&spec.family);
+    // Each sample character occupies one terminal column, even when the
+    // requested pitch differs from the font's natural advance.
+    let row = |runs: &[(&str, Hsla)]| {
+        let mut row = h_flex().flex_none().h(cell.height).whitespace_nowrap();
+        for &(text, color) in runs {
+            for c in text.chars() {
+                let mut glyph = div().flex_none().w(cell.width).text_color(color);
+                if gentle_core::fonts::is_terminal_icon(c)
+                    && let Some(family) = icon
+                {
+                    glyph = glyph.font_family(family.clone());
+                }
+                row = row.child(glyph.child(c.to_string()));
+            }
+        }
+        row
+    };
     let preview = v_flex()
-        .child(line([
-            run("~/studio ", solid(t.ansi[4])),
-            run("main ", solid(t.ansi[5])),
-            run("❯ ", ui::accent()),
-            run("git diff --stat", fg),
+        .font_weight(face.weight)
+        .child(row(&[
+            ("~/studio ", solid(t.ansi[4])),
+            ("main ", solid(t.ansi[5])),
+            ("❯ ", ui::accent()),
+            ("git diff --stat", fg),
         ]))
-        .child(line([
-            run(" fonts.rs   | 12 ", fg),
-            run("++++++", solid(t.ansi[2])),
-            run("--", solid(t.ansi[1])),
+        .child(row(&[
+            (" \u{e7a8} fonts.rs | 12 ", fg),
+            ("++++++", solid(t.ansi[2])),
+            ("--", solid(t.ansi[1])),
         ]))
-        .child(line([
-            run(" desk.rs    |  4 ", fg),
-            run("++++", solid(t.ansi[2])),
+        .child(row(&[
+            (" \u{e7a8} desk.rs  |  4 ", fg),
+            ("++++", solid(t.ansi[2])),
         ]));
     // The theme cards' swatches, in the glyph band where they never clip.
     let swatches = h_flex().flex_none().gap_1().children(
@@ -306,5 +340,16 @@ fn terminal_tile(spec: Spec) -> Div {
             .iter()
             .map(|&c| div().size_2().rounded_full().bg(solid(c))),
     );
-    tile(&spec, "❯ ~/", Some(swatches), preview, solid(t.bg))
+    let pitch = format!(
+        "{:.1} × {:.0} px",
+        f32::from(cell.width),
+        f32::from(cell.height)
+    );
+    let accessory = v_flex()
+        .gap_1()
+        .text_xs()
+        .text_color(fg)
+        .child(pitch)
+        .child(swatches);
+    tile(&spec, "❯ ~/", Some(accessory), preview, solid(t.bg))
 }

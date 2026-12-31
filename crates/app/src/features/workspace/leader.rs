@@ -224,10 +224,14 @@ fn translate_alt_hjkl(key: &Keystroke, window: &mut Window, cx: &mut App) {
         "l" => "right",
         _ => return,
     };
-    if window
-        .context_stack()
-        .iter()
-        .any(|c| c.contains(terminal::KEY_CONTEXT))
+    let contexts = window.context_stack();
+    if contexts.iter().any(|c| c.contains(terminal::KEY_CONTEXT)) {
+        return;
+    }
+    // Review binds Alt+J/K to files, not arrows. Keep cursor movement in inputs.
+    if matches!(key.key.as_str(), "j" | "k")
+        && contexts.iter().any(|c| c.contains("GentleReview"))
+        && !contexts.iter().any(|c| c.contains("Input"))
     {
         return;
     }

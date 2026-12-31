@@ -3097,7 +3097,9 @@ impl Render for SessionView {
                             let view = cx.weak_entity();
                             window.defer(cx, move |window, cx| {
                                 let _ = view.update(cx, |this, cx| {
+                                    // A bubbling mouse-down can focus the session itself.
                                     if window.focused(cx) == before
+                                        || this.focus_handle.is_focused(window)
                                         || (this.focus_handle.contains_focused(window, cx)
                                             && focused_text_view(window))
                                     {

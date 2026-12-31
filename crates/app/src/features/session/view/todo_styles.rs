@@ -889,7 +889,7 @@ impl SessionView {
             ),
         ];
         let segments = parts.map(|(count, color, _)| (count, color));
-        let mut legend = v_flex().w(rems(146. / 16.)).flex_grow().min_w_0();
+        let mut legend = v_flex().w(rems(146. / 16.)).flex_grow(1.0).min_w_0();
         for (i, (count, color, key)) in parts.into_iter().enumerate() {
             if key == "session.details.cache_write" && count == 0 {
                 continue;

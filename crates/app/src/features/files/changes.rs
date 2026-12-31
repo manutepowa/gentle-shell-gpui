@@ -836,7 +836,7 @@ impl ChangesView {
         });
     }
 
-    fn open_stash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_stash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stash_message
             .update(cx, |state, cx| state.set_value("", window, cx));
         let input = self.stash_message.clone();
@@ -899,6 +899,12 @@ impl ChangesView {
             Submit::Commit => self.commit(false, window, cx),
             Submit::Generate => self.generate(window, cx),
             Submit::Nothing => {}
+        }
+    }
+
+    pub(crate) fn commit_and_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_commit() && !self.generating && self.commit_button(cx).enabled() {
+            self.commit(true, window, cx);
         }
     }
 

@@ -25,6 +25,8 @@ actions!(
         NextReviewChange,
         PreviousReviewChange,
         ToggleReviewStage,
+        StashReviewChanges,
+        CommitAndPushReview,
         OpenReviewFile
     ]
 );
@@ -232,6 +234,33 @@ impl ReviewView {
         }
     }
 
+    fn stash_all(&mut self, _: &StashReviewChanges, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(list) = &self.changes
+            && list.read(cx).change_count() > 0
+        {
+            list.update(cx, |list, cx| list.open_stash(window, cx));
+        }
+    }
+
+    fn commit_and_push(
+        &mut self,
+        _: &CommitAndPushReview,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(list) = &self.changes {
+            list.update(cx, |list, cx| list.commit_and_push(window, cx));
+        }
+    }
+
     fn open_file(&mut self, _: &OpenReviewFile, window: &mut Window, cx: &mut Context<Self>) {
         if !self.navigation_focused(window, cx) {
             cx.propagate();
@@ -392,6 +421,8 @@ impl Render for ReviewView {
                     this.step_change(false, window, cx)
                 }))
                 .on_action(cx.listener(Self::toggle_stage))
+                .on_action(cx.listener(Self::stash_all))
+                .on_action(cx.listener(Self::commit_and_push))
                 .on_action(cx.listener(Self::open_file))
                 .on_action(cx.listener(Self::toggle_mode))
                 .on_action(cx.listener(Self::on_close_viewer))

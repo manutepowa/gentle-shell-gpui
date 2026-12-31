@@ -699,6 +699,8 @@ crate::app::shortcuts::define_shortcuts! {
     ("Navigation", "Next change block", "n", crate::features::review::NextReviewChange, Some("GentleReview && !Input")),
     ("Navigation", "Previous change block", "shift-n", crate::features::review::PreviousReviewChange, Some("GentleReview && !Input")),
     ("Navigation", "Stage or unstage selected file", "s", crate::features::review::ToggleReviewStage, Some("GentleReview && !Input")),
+    ("Navigation", "Stash all changes", "shift-s", crate::features::review::StashReviewChanges, Some("GentleReview && !Input")),
+    ("Navigation", "Commit & Push", "shift-p", crate::features::review::CommitAndPushReview, Some("GentleReview && !Input")),
     ("Navigation", "Open selected file in editor", "o", crate::features::review::OpenReviewFile, Some("GentleReview && !Input")),
     ("Navigation", "Click hints", "ctrl-f", workspace::ClickHints, None),
     ("Navigation", "Toggle Files sidebar", command("cmd-b", "ctrl-b"), ToggleSidebar, None),

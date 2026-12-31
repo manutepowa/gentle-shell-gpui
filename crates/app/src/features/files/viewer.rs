@@ -580,6 +580,8 @@ impl FileView {
         // The diff's native scroll actions check actual focus, not just
         // their dispatch target. Keep the loading handle through set_files.
         let diff = cx.new(|cx| DiffState::new([], cx));
+        // Diff renders inline, so keyboard scrolling must invalidate its owning view.
+        cx.observe(&diff, |_, _, cx| cx.notify()).detach();
         let mut this = Self {
             meta: Meta {
                 language: content_language(&abs).1,

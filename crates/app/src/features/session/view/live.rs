@@ -12,6 +12,12 @@ use gpui_kit::*;
 
 use super::BubbleText;
 
+#[derive(Default, PartialEq, Eq)]
+pub(super) struct MenuQuery {
+    pub text: String,
+    pub start: usize,
+}
+
 /// What the view tracks beside the transcript: when running things started
 /// (live timers), the prompt Pi has not picked up yet, picker and dialog
 /// highlights. Reset with the conversation.
@@ -44,13 +50,12 @@ pub(in crate::features::session) struct Live {
     pub(super) model_cursor: usize,
     pub(super) model_query: String,
     pub(super) model_scroll: ScrollHandle,
-    /// The `/` menu's keyboard highlight, for the composer text it was moved
-    /// on (other text starts at the top), its scroll, and the text Esc
-    /// dismissed it for.
+    /// Highlight and Esc dismissal are scoped to the query and its byte offset,
+    /// so two identical skill queries in a draft have independent menus.
     pub(super) slash_cursor: usize,
-    pub(super) slash_query: String,
+    pub(super) slash_query: MenuQuery,
     pub(super) slash_scroll: ScrollHandle,
-    pub(super) slash_dismissed: Option<String>,
+    pub(super) slash_dismissed: Option<MenuQuery>,
     /// The menu a right-click on a link in an answer opened.
     pub(in crate::features::session) link_menu: Option<super::links::LinkMenu>,
     /// Whether the composer's reasoning effort popover is open.

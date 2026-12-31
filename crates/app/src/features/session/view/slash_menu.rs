@@ -1,4 +1,4 @@
-//! The `/` command menu over the composer.
+//! The `/` command and `$` skill menu over the composer.
 
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -6,29 +6,64 @@ use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::features::session::builtins;
+use super::live::MenuQuery;
 use crate::features::session::{self, SessionView};
+use crate::features::session::{builtins, submit::dollar_query_at};
 use crate::shared::{language, ui};
 use gentle_core::commands::{self, SlashCommand};
 
 impl SessionView {
-    /// The commands the `/` menu offers for the composer's text, ranked by
-    /// [`commands::slash_matches`] (the exact name first) over
-    /// [`SessionView::commands`]' order (hidden ones left out). Empty when
-    /// the text isn't a bare `/name` being typed.
-    fn slash_matches(&self, text: &str) -> Vec<SlashCommand> {
-        let Some(query) = text.strip_prefix('/') else {
-            return Vec::new();
-        };
-        if query.contains(char::is_whitespace) {
-            return Vec::new();
+    pub(in crate::features::session) fn reset_inline_skill_menu(&mut self) {
+        if self
+            .live
+            .slash_dismissed
+            .as_ref()
+            .is_some_and(|key| key.text.starts_with('$'))
+        {
+            self.live.slash_dismissed = None;
         }
-        commands::slash_matches(self.commands(), query)
     }
 
-    /// The highlighted row of the `/` menu showing `count` rows for `text`.
-    fn slash_cursor(&self, text: &str, count: usize) -> usize {
-        if self.live.slash_query == text {
+    /// A bare slash command uses the whole draft. Inline skills match only
+    /// the bare name, never the backend's common `skill:` prefix.
+    fn slash_matches(&self, cx: &App) -> Option<(MenuQuery, Vec<SlashCommand>)> {
+        let state = self.composer.read(cx);
+        let text = state.value();
+        let key = if let Some(range) = dollar_query_at(&text, state.cursor()) {
+            MenuQuery {
+                start: range.start,
+                text: text[range].to_string(),
+            }
+        } else if text.starts_with('/') && !text.contains(char::is_whitespace) {
+            MenuQuery {
+                start: 0,
+                text: text.to_string(),
+            }
+        } else {
+            return None;
+        };
+        if self.live.slash_dismissed.as_ref() == Some(&key) {
+            return None;
+        }
+        let query = &key.text[1..];
+        let matches = if key.text.starts_with('$') {
+            self.commands()
+                .into_iter()
+                .filter(|command| {
+                    command
+                        .name
+                        .strip_prefix("skill:")
+                        .is_some_and(|name| name.contains(query))
+                })
+                .collect()
+        } else {
+            commands::slash_matches(self.commands(), query)
+        };
+        (!matches.is_empty()).then_some((key, matches))
+    }
+
+    fn slash_cursor(&self, key: &MenuQuery, count: usize) -> usize {
+        if &self.live.slash_query == key {
             self.live.slash_cursor.min(count.saturating_sub(1))
         } else {
             0
@@ -54,16 +89,11 @@ impl SessionView {
         if !self.composer.focus_handle(cx).is_focused(window) {
             return false;
         }
-        let text = self.composer.read(cx).value().to_string();
-        if self.live.slash_dismissed.as_deref() == Some(text.as_str()) {
+        let Some((key, matches)) = self.slash_matches(cx) else {
             return false;
-        }
-        let matches = self.slash_matches(&text);
+        };
         let n = matches.len();
-        if n == 0 {
-            return false;
-        }
-        let cursor = self.slash_cursor(&text, n);
+        let cursor = self.slash_cursor(&key, n);
         match keystroke.key.as_str() {
             "up" | "down" => {
                 let next = if keystroke.key == "up" {
@@ -71,29 +101,29 @@ impl SessionView {
                 } else {
                     (cursor + 1) % n
                 };
-                self.live.slash_query = text;
+                self.live.slash_query = key;
                 self.live.slash_cursor = next;
                 self.live.slash_scroll.scroll_to_item(next);
             }
-            "tab" => {
+            "tab" if !key.text.starts_with('$') => {
                 if !matches[cursor].is_soon() {
                     self.insert_command(&matches[cursor].name, window, cx);
                 }
             }
-            "enter" => {
+            "enter" | "tab" => {
                 let picked = &matches[cursor].name;
                 if matches[cursor].is_soon() {
                     return true;
                 }
                 // Typed in full, completion has nothing left to add: Enter
                 // is the composer's own send, as it was.
-                if pick(picked) == Pick::Complete && text.trim() == format!("/{picked}") {
+                if pick(picked) == Pick::Complete && key.text == format!("/{picked}") {
                     return false;
                 }
                 self.pick_command(picked, window, cx);
             }
             "escape" => {
-                self.live.slash_dismissed = Some(text);
+                self.live.slash_dismissed = Some(key);
                 self.live.escape_closed = Some(std::time::Instant::now());
             }
             _ => return false,
@@ -126,21 +156,18 @@ impl SessionView {
 
     /// Whether the `/` menu is up (it opens over what is above the composer).
     pub(in crate::features::session) fn slash_menu_open(&self, cx: &App) -> bool {
-        let text = self.composer.read(cx).value().to_string();
-        self.live.slash_dismissed.as_deref() != Some(text.as_str())
-            && !self.slash_matches(&text).is_empty()
+        self.slash_matches(cx).is_some()
+    }
+
+    pub(in crate::features::session) fn inline_skill_menu_open(&self, cx: &App) -> bool {
+        self.slash_matches(cx)
+            .is_some_and(|(key, _)| key.text.starts_with('$'))
     }
 
     pub(super) fn render_slash_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let text = self.composer.read(cx).value().to_string();
-        if self.live.slash_dismissed.as_deref() == Some(text.as_str()) {
-            return None;
-        }
-        let matches = self.slash_matches(&text);
-        if matches.is_empty() {
-            return None;
-        }
-        let cursor = self.slash_cursor(&text, matches.len());
+        let (key, matches) = self.slash_matches(cx)?;
+        let cursor = self.slash_cursor(&key, matches.len());
+        let inline = key.text.starts_with('$');
         Some(
             ui::pop_in(
                 "slash-menu",
@@ -160,7 +187,11 @@ impl SessionView {
                             .pb_1()
                             .child(ui::section_label(language::text(
                                 cx,
-                                "session.slash.section",
+                                if inline {
+                                    "palette.group.skills"
+                                } else {
+                                    "session.slash.section"
+                                },
                             ))),
                     )
                     .child(
@@ -181,6 +212,14 @@ impl SessionView {
                                                 source,
                                                 ..
                                             } = command;
+                                            let label = if inline {
+                                                format!(
+                                                    "${}",
+                                                    name.strip_prefix("skill:").unwrap_or(&name)
+                                                )
+                                            } else {
+                                                format!("/{name}")
+                                            };
                                             let source = source.map(|source| {
                                                 SharedString::from(session::skill_source_text(
                                                     &source, cx,
@@ -197,7 +236,7 @@ impl SessionView {
                                                     format!("slash-command-{i}")
                                                 })
                                                 .role(Role::ListBoxOption)
-                                                .aria_label(format!("/{name}"))
+                                                .aria_label(label.clone())
                                                 .aria_selected(i == cursor)
                                                 .w_full()
                                                 .px_2()
@@ -221,7 +260,7 @@ impl SessionView {
                                                         } else {
                                                             ui::accent()
                                                         })
-                                                        .child(format!("/{name}")),
+                                                        .child(label),
                                                 )
                                                 .child(
                                                     div()

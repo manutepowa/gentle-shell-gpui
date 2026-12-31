@@ -555,6 +555,7 @@ impl SessionView {
                         // Measured before `sync_tokens`: its renumbering is
                         // the app's rewrite, not typing.
                         let edited_len = this.composer.read(cx).value().len();
+                        this.reset_inline_skill_menu();
                         this.sync_tokens(window, cx);
                         this.voice_provisional_check(cx);
                         this.blow_kiss(edited_len, cx);

@@ -464,6 +464,9 @@ impl SessionView {
         let Some(mention) = mention_at(&text, caret) else {
             return false;
         };
+        if mention.query.contains('$') && self.inline_skill_menu_open(cx) {
+            return false;
+        }
         // Tab completes the reference: a row the arrows moved the highlight
         // to is filled as Enter fills it; otherwise the folder prefix is
         // completed (whether or not the menu lists anything yet), and a query
@@ -540,6 +543,9 @@ impl SessionView {
             (state.value().to_string(), state.cursor())
         };
         let mention = mention_at(&text, caret)?;
+        if mention.query.contains('$') && self.inline_skill_menu_open(cx) {
+            return None;
+        }
         if self.path_menu.dismissed.as_deref() == Some(text.as_str()) {
             return None;
         }

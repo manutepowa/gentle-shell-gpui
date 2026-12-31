@@ -590,12 +590,12 @@ impl SessionView {
         cx.notify();
     }
 
-    /// The reference a picked skill leaves in the composer: `/skill:name` as
+    /// The reference a picked skill leaves in the composer: `/skill:name` or `$name` as
     /// one inline token, marked in the theme's accent (see the composer's
     /// token renderer), a space after it and the caret there, ready for the
     /// instructions that follow. The text is the command itself, so sending
     /// the prompt invokes the skill; a skill opens nothing, so nothing is
-    /// opened or sent here. Only the `/query` at the caret is replaced; a query
+    /// opened or sent here. Only the query at the caret is replaced; a query
     /// gone from the caret (or no longer naming the row) picks nothing.
     pub(super) fn insert_skill_reference(
         &mut self,
@@ -605,19 +605,36 @@ impl SessionView {
     ) {
         let state = self.composer.read(cx);
         let (text, cursor) = (state.value().to_string(), state.cursor());
-        let Some(query) = slash_query_at(&text, cursor) else {
+        let dollar = dollar_query_at(&text, cursor);
+        let inline = dollar.is_some();
+        let Some(query) = dollar.or_else(|| slash_query_at(&text, cursor)) else {
             return;
         };
-        // The menu matched the row from that query with `contains`: stale now?
-        if !name.contains(&text[query.start + 1..query.end]) {
+        let (prefix, candidate) = if inline {
+            let Some(skill) = name.strip_prefix("skill:") else {
+                return;
+            };
+            ('$', skill)
+        } else {
+            ('/', name)
+        };
+        if !candidate.contains(&text[query.start + 1..query.end]) {
             return;
         }
-        let mut reference = format!("/{name}");
-        // The space after it is the one already there, when there is one.
-        if !text[query.end..].starts_with(char::is_whitespace) {
+        let mut reference = format!("{prefix}{candidate}");
+        let mut caret = query.start + reference.len();
+        if let Some(space) = text[query.end..]
+            .chars()
+            .next()
+            .filter(|c| c.is_whitespace())
+        {
+            if inline {
+                caret += space.len_utf8();
+            }
+        } else {
             reference.push(' ');
+            caret += 1;
         }
-        let caret = query.start + reference.len();
         let text = format!("{}{reference}{}", &text[..query.start], &text[query.end..]);
         self.set_composer_text(text, caret, window, cx);
         self.composer
@@ -1008,33 +1025,34 @@ impl SessionView {
     }
 
     /// The known skills' references in `text`, each with the token marking it:
-    /// a `/skill:name` that this tab's backend lists as a skill, alone between
-    /// whitespace (or the ends of the text). A command that only looks like
-    /// one — a name no skill has, a longer name, one glued to the word before
-    /// it — is left as plain text, as is one for an unknown skill.
+    /// `/skill:name` starts a word; `$name` can start anywhere in the draft.
     fn skill_references(&self, text: &str) -> Vec<(Range<usize>, InlineToken)> {
         let skills: Vec<String> = self
             .commands()
             .into_iter()
-            .map(|command| format!("/{}", command.name))
-            .filter(|command| command.starts_with("/skill:"))
+            .filter_map(|command| command.name.strip_prefix("skill:").map(str::to_owned))
             .collect();
         if skills.is_empty() {
             return Vec::new();
         }
         let mut references = Vec::new();
-        for (start, _) in text.match_indices("/skill:") {
-            if text[..start]
-                .chars()
-                .next_back()
-                .is_some_and(|before| !before.is_whitespace())
-            {
-                continue;
-            }
+        for (start, marker) in text.match_indices(['/', '$']) {
             let rest = &text[start..];
+            let prefix = if marker == "$" {
+                "$"
+            } else if rest.starts_with("/skill:")
+                && text[..start]
+                    .chars()
+                    .next_back()
+                    .is_none_or(char::is_whitespace)
+            {
+                "/skill:"
+            } else {
+                continue;
+            };
             let end = start + rest.find(char::is_whitespace).unwrap_or(rest.len());
             let command = &text[start..end];
-            if skills.iter().any(|skill| skill == command) {
+            if skills.iter().any(|skill| skill == &command[prefix.len()..]) {
                 references.push((start..end, skill_reference(command)));
             }
         }
@@ -1099,7 +1117,12 @@ impl SessionView {
             (state.value().to_string(), row, map.display_row_count())
         };
         let browsing = self.prompt_history.browsing();
-        if !browsing && self.slash_menu_open(cx) {
+        let menu_owns_arrows = if browsing {
+            self.inline_skill_menu_open(cx)
+        } else {
+            self.slash_menu_open(cx)
+        };
+        if menu_owns_arrows {
             return false;
         }
         let recalled = if up {
@@ -1218,10 +1241,17 @@ fn after_check(
 /// composer draws it in the theme's accent instead of a paste's chip.
 pub(super) const SKILL_TOKEN_ID: &str = "skill-reference";
 
-/// The token a skill's reference is in the composer: its own `/skill:name`,
+/// The token a skill's reference is in the composer: its own `/skill:name` or `$name`,
 /// kept as one editing unit and labeled as itself.
 fn skill_reference(command: &str) -> InlineToken {
     InlineToken::new(SKILL_TOKEN_ID, command)
+}
+
+/// Only the fragment from the last `$` to the caret participates in completion.
+pub(super) fn dollar_query_at(text: &str, cursor: usize) -> Option<Range<usize>> {
+    let before = text.get(..cursor)?;
+    let start = before.rfind(|c: char| c == '$' || c.is_whitespace())?;
+    before[start..].starts_with('$').then_some(start..cursor)
 }
 
 /// The `/query` the caret ends, from its `/`; None when the caret left it.

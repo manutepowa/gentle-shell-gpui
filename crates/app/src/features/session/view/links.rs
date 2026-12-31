@@ -104,9 +104,18 @@ pub(super) fn on_link_click(
                 this.open_link_menu(url, position, window, cx)
             });
         } else if event.standard_click() || event.is_middle_click() {
-            if !gentle_core::web_browsers::is_web_url(url) {
+            let web = gentle_core::web_browsers::is_web_url(url);
+            let outside = !web || external::agent_pages(cx).outside();
+            // The workspace also opens revealed pages externally on Wayland.
+            if crate::features::click_hints::is_hint_click(window)
+                && (outside || external::window_on_wayland(cx))
+                && let Some(view) = view.upgrade()
+            {
+                window.focus(&view.read(cx).keyboard_target(cx), cx);
+            }
+            if !web {
                 cx.open_url(url);
-            } else if external::agent_pages(cx).outside() {
+            } else if outside {
                 external::open(url, cx);
             } else {
                 let url = url.to_string();

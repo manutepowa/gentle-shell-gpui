@@ -452,18 +452,18 @@ fn starts_hints(key: &Keystroke, window: &Window, cx: &App) -> bool {
             .is_some_and(|binding| binding.action().as_any().is::<ClickHints>())
 }
 
-// Only the synchronous mouse-down dispatch belongs to the hint. A transcript
-// can see it in capture even when a nested link consumes the click.
+// The transcript captures mouse-down, while nested links activate on mouse-up.
+// Mark both synchronous events only in the window dispatching the hint.
 thread_local! {
-    static HINT_DOWN: std::cell::Cell<Option<gpui_kit::WindowId>> = const { std::cell::Cell::new(None) };
+    static HINT_CLICK: std::cell::Cell<Option<gpui_kit::WindowId>> = const { std::cell::Cell::new(None) };
 }
 
-pub(crate) fn is_hint_down(window: &Window) -> bool {
-    HINT_DOWN.get() == Some(window.window_handle().window_id())
+pub(crate) fn is_hint_click(window: &Window) -> bool {
+    HINT_CLICK.get() == Some(window.window_handle().window_id())
 }
 
 fn click(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    let previous = HINT_DOWN.replace(Some(window.window_handle().window_id()));
+    let previous = HINT_CLICK.replace(Some(window.window_handle().window_id()));
     window.dispatch_event(
         PlatformInput::MouseDown(MouseDownEvent {
             button: MouseButton::Left,
@@ -474,7 +474,6 @@ fn click(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         }),
         cx,
     );
-    HINT_DOWN.set(previous);
     window.dispatch_event(
         PlatformInput::MouseUp(MouseUpEvent {
             button: MouseButton::Left,
@@ -484,4 +483,5 @@ fn click(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         }),
         cx,
     );
+    HINT_CLICK.set(previous);
 }

@@ -3090,7 +3090,7 @@ impl Render for SessionView {
                         // Tool toggles need not focus anything, and links may
                         // consume the click. Let any UI they open take priority.
                         .capture_any_mouse_down(cx.listener(|_, _, window, cx| {
-                            if !crate::features::click_hints::is_hint_down(window) {
+                            if !crate::features::click_hints::is_hint_click(window) {
                                 return;
                             }
                             let before = window.focused(cx);

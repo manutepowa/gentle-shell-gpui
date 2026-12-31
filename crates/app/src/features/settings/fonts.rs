@@ -922,7 +922,17 @@ impl SettingsView {
                     list.into_any_element()
                 };
 
-                let content = v_flex()
+                let Some(settings) = weak.upgrade() else {
+                    return div().into_any_element();
+                };
+                let content = settings.update(cx, |_, cx| {
+                    crate::shared::keyboard_scroll::surface(
+                        v_flex().key_context("GentleScroll"),
+                        &scroll.0.borrow().base_handle,
+                        cx,
+                    )
+                });
+                let content = content
                     .w_full()
                     .font_family(cx.theme().font_family.clone())
                     .text_color(ui::fg())
@@ -1222,6 +1232,43 @@ mod tests {
 mod capture_tests {
     use super::FontSlot;
     use gpui_kit::{TestAppContext, VisualTestContext};
+
+    #[gpui::test]
+    fn half_pages_scroll_the_open_font_picker_not_the_page(cx: &mut TestAppContext) {
+        use crate::features::workspace::{isolated_with_shell, settings_capture_window};
+        use gpui_kit::px;
+
+        if isolated_with_shell(
+            "features::settings::fonts::capture_tests::half_pages_scroll_the_open_font_picker_not_the_page",
+            true,
+        ) {
+            return;
+        }
+        let (settings, mut cx) = settings_capture_window(cx);
+        let scroll = cx.update(|window, cx| {
+            settings.update(cx, |s, cx| {
+                s.navigate_to(
+                    crate::features::settings::SettingsPage::AppearanceTypography,
+                    cx,
+                );
+                s.set_fonts_menu(Some(FontSlot::Interface), window, cx);
+                s.fonts.entries = vec![None; 100].into();
+                s.fonts.select_cursor(0);
+                s.fonts.scroll.0.borrow().base_handle.clone()
+            })
+        });
+        cx.run_until_parked();
+        let state = |cx: &VisualTestContext| {
+            settings.read_with(cx, |s, _| (s.fonts.cursor, s.body_offset()))
+        };
+        let before = state(&cx);
+        let half = scroll.bounds().size.height * 0.5;
+        assert!(half > px(0.) && scroll.max_offset().y > half);
+        cx.simulate_keystrokes("alt-shift-j");
+        cx.run_until_parked();
+        assert_eq!(scroll.offset().y, -half);
+        assert_eq!(state(&cx), before);
+    }
 
     #[gpui::test]
     fn floating_terminal_enter_does_not_choose_a_configuration_font(cx: &mut TestAppContext) {

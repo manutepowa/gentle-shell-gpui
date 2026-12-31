@@ -614,6 +614,7 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .child(
                         title_button("new-tab", IconName::Plus)
+                            .debug_selector(|| "title-new-tab".into())
                             .action_tooltip(
                                 language::text(cx, "workspace.tabs.new"),
                                 &NewTab,
@@ -1530,6 +1531,7 @@ pub(super) mod tests {
                     selected_machine: None,
                     tab_remote_roots: HashMap::new(),
                     remote_closed: Default::default(),
+                    resuming_there: Vec::new(),
                     which_key: None,
                     tab_list: crate::features::workspace::sidebars::TabList::new(cx),
                     closed: Vec::new(),
@@ -1868,6 +1870,7 @@ done
                     session: None,
                     title: Some("kept".into()),
                     served: Some("kept".into()),
+                    agent: None,
                 }),
                 pinned: false,
                 focused: 0,
@@ -3153,6 +3156,7 @@ exec /bin/cat >/dev/null
                             session: None,
                             title: None,
                             served: None,
+                            agent: None,
                         }),
                         pinned: false,
                         focused: 0,
@@ -3292,6 +3296,7 @@ exec /bin/cat >/dev/null
                         cwd: root.join("deleted"),
                         path: None,
                         session: None,
+                        agent: None,
                         title: None,
                         served: None,
                     }),
@@ -4524,6 +4529,7 @@ done"#;
                         selected_machine: None,
                         tab_remote_roots: HashMap::new(),
                         remote_closed: Default::default(),
+                        resuming_there: Vec::new(),
                         which_key: None,
                         tab_list: crate::features::workspace::sidebars::TabList::new(cx),
                         recent_folders: Vec::new(),

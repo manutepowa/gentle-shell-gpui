@@ -63,6 +63,10 @@ pub fn unstage(toplevel: &Folder, paths: &[String]) -> Result<(), String> {
     }
 }
 
+pub fn stage_all(toplevel: &Folder) -> Result<(), String> {
+    run(toplevel, &["add", "-A"]).map(drop)
+}
+
 /// Stage every tracked file's edits; untracked files stay out.
 pub fn stage_tracked(toplevel: &Folder) -> Result<(), String> {
     run(toplevel, &["add", "-u"]).map(drop)

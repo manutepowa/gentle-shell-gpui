@@ -1131,3 +1131,44 @@ fn with_no_session_there_is_no_map(cx: &mut TestAppContext) {
     assert!(!home.shows("command-center-panel"));
     assert!(home.shows("command-center-message"));
 }
+
+#[gpui::test]
+fn half_page_follows_the_selected_card_without_moving_focus(cx: &mut TestAppContext) {
+    let mut home = Home::with_quiet(cx, 150);
+    home.works(ONE);
+    home.said(ONE, &"Another line\n\n".repeat(80));
+    home.unfold();
+    home.click("command-center-card-0");
+    home.redraw();
+    assert_eq!(home.talks_to(), "One");
+    home.click("command-center-said-more");
+    home.redraw();
+    let map = home.bounds("command-center-pill-30");
+    let focus = home.focused();
+    let start = home.bounds("command-center-said").top();
+    home.keys("alt-shift-j");
+    home.redraw();
+    assert!(home.bounds("command-center-said").top() < start);
+    assert_eq!(home.bounds("command-center-pill-30"), map);
+    assert_eq!(home.focused(), focus);
+    home.keys("alt-shift-k");
+    home.redraw();
+    assert_eq!(home.bounds("command-center-said").top(), start);
+
+    // In a single column the context and message move together.
+    home.resized(640., 900., 1.);
+    let talk = home.bounds("command-center-talk").top();
+    home.keys("alt-shift-j");
+    home.redraw();
+    assert!(home.bounds("command-center-talk").top() < talk);
+    home.keys("alt-shift-k");
+    home.redraw();
+    assert_eq!(home.bounds("command-center-talk").top(), talk);
+
+    home.resized(1500., 1000., 1.);
+    let map = home.bounds("command-center-pill-30");
+    home.click("command-center-card-0");
+    home.keys("alt-shift-j");
+    home.redraw();
+    assert!(home.bounds("command-center-pill-30").top() < map.top());
+}

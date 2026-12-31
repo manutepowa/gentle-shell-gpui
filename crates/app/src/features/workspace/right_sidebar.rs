@@ -419,7 +419,14 @@ impl Workspace {
             self.ensure_sidebar_agents(window, cx);
         } else if let Some(tree) = self.sidebar.clone() {
             tree.update(cx, |tree, cx| {
-                tree.select_sidebar_tool(tool == LayoutTool::Git, window, cx);
+                let git = tool == LayoutTool::Git;
+                if self.sidebar_visible {
+                    tree.select_sidebar_tool(git, window, cx);
+                } else {
+                    // Revealing the dock with the mouse keeps the active pane's
+                    // keyboard. Explicit focus commands choose their own target.
+                    tree.restore_sidebar_tool(git, window, cx);
+                }
             });
         }
         if self.sidebar_visible {
@@ -494,7 +501,7 @@ impl Workspace {
     }
 
     /// Whether the right tool is on, and there was room for it.
-    fn right_tool_shown(&self) -> bool {
+    pub(super) fn right_tool_shown(&self) -> bool {
         self.right_tool_on() && !self.files_sidebar_motion.suspended
     }
 
@@ -590,7 +597,7 @@ impl Workspace {
                 self.ensure_sidebar_history(self.history_folder(cx), window, cx);
             } else if let Some(tree) = self.sidebar.clone() {
                 tree.update(cx, |tree, cx| {
-                    tree.select_sidebar_tool(p.dock == LayoutTool::Git, window, cx);
+                    tree.restore_sidebar_tool(p.dock == LayoutTool::Git, window, cx);
                 });
             }
         }
@@ -1597,6 +1604,21 @@ mod narrow_window_tests {
     }
 
     #[gpui_kit::test]
+    fn mounting_hidden_files_preserves_the_active_keyboard_target(cx: &mut TestAppContext) {
+        let (workspace, mut cx, folder) = with_files(false, cx);
+        act(&workspace, &mut cx, |ws, window, cx| {
+            ws.focus_active(window, cx);
+            let agent = ws.active_session().unwrap();
+            let target = agent.read(cx).keyboard_target(cx);
+            assert!(target.is_focused(window));
+            let tree = cx
+                .new(|cx| crate::features::files::FileTreeView::new(folder.0.clone(), window, cx));
+            ws.set_sidebar(tree, window, cx);
+            assert!(target.is_focused(window));
+        });
+    }
+
+    #[gpui_kit::test]
     fn a_tool_asked_for_with_no_room_shows_until_it_is_closed(cx: &mut TestAppContext) {
         type Ask = fn(&mut Workspace, &mut super::Window, &mut super::Context<Workspace>);
         let asks: [(&str, Ask); 4] = [
@@ -1694,5 +1716,41 @@ mod memory_follow_tests {
         cx.update(|window, cx| workspace.update(cx, |ws, cx| ws.switch_workspace(1, window, cx)));
         cx.run_until_parked();
         assert_eq!(shown(&workspace, &mut cx), empty, "back to the empty one");
+    }
+
+    /// S14: the docked Memory reads again each time it comes back on screen,
+    /// from another tool or from a closed sidebar, and only then.
+    #[gpui_kit::test]
+    fn docked_memory_reads_again_when_it_is_shown_again(cx: &mut TestAppContext) {
+        use super::super::LayoutTool;
+        use gpui_kit::{Context, Window};
+        let (workspace, mut cx) = drawn_workspaces(cx, vec![space_with("app", &[1])], 0, 1280., 1.);
+        // Whether drawing after `act` made it read; that read never leaves.
+        let mut reads = |act: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+            cx.update(|window, cx| {
+                workspace.update(cx, |ws, cx| act(ws, window, cx));
+                let _ = window.draw(cx);
+                let memory = workspace.read(cx).sidebar_memory.as_ref().unwrap();
+                let memory = memory.0.clone();
+                memory.update(cx, |memory, _| {
+                    let loading = memory.loading();
+                    memory.without_engram();
+                    loading
+                })
+            })
+        };
+        let memory: fn(&mut Workspace, &mut Window, &mut Context<Workspace>) =
+            |ws, window, cx| ws.select_right_tool(LayoutTool::Engram, window, cx);
+        assert!(reads(memory), "opened");
+        assert!(!reads(|_, _, cx| cx.notify()), "drawn again");
+        assert!(!reads(|ws, window, cx| {
+            ws.select_right_tool(LayoutTool::Agents, window, cx)
+        }));
+        assert!(reads(memory), "back from another tool");
+        assert!(!reads(|ws, window, cx| ws.toggle_sidebar(window, cx)));
+        assert!(
+            reads(|ws, window, cx| ws.toggle_sidebar(window, cx)),
+            "open again"
+        );
     }
 }

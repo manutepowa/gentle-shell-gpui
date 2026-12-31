@@ -27,7 +27,7 @@ use crate::features::workspace::{
 };
 use crate::{
     features::app_update, features::files, features::session, features::workspace,
-    platform::instance, shared::assets, shared::language, shared::themes,
+    platform::instance, shared::assets, shared::keyboard_scroll, shared::language, shared::themes,
 };
 
 actions!(gentle, [ZoomIn, ZoomOut, ActualSize]);
@@ -465,6 +465,11 @@ pub(crate) struct LoadedKeymap(keymap::Keymap);
 
 impl Global for LoadedKeymap {}
 
+pub(crate) fn alt_hjkl_enabled(cx: &App) -> bool {
+    cx.try_global::<LoadedKeymap>()
+        .is_some_and(|loaded| loaded.0.alt_hjkl)
+}
+
 /// Bind every shortcut again from the keymap read last (the command key
 /// changed). What was wrong in the file was reported when it was read.
 pub fn rebind_keys(cx: &mut App) {
@@ -687,6 +692,16 @@ crate::app::shortcuts::define_shortcuts! {
     ("Workspaces & tabs", "Focus next pane (alternative)", "f6", FocusNextPane, None),
     #[cfg(not(target_os = "macos"))]
     ("Workspaces & tabs", "Focus previous pane (alternative)", "shift-f6", FocusPrevPane, None),
+    ("Navigation", "Open changes", "alt-g", workspace::OpenChanges, None),
+    ("Navigation", "Next changed file", "alt-j", crate::features::review::NextChangedFile, Some("GentleReview")),
+    ("Navigation", "Previous changed file", "alt-k", crate::features::review::PreviousChangedFile, Some("GentleReview")),
+    ("Navigation", "Toggle split and unified diff", "i", crate::features::review::ToggleReviewDiff, Some("GentleReview")),
+    ("Navigation", "Next change block", "n", crate::features::review::NextReviewChange, Some("GentleReview && !Input")),
+    ("Navigation", "Previous change block", "shift-n", crate::features::review::PreviousReviewChange, Some("GentleReview && !Input")),
+    ("Navigation", "Stage or unstage selected file", "s", crate::features::review::ToggleReviewStage, Some("GentleReview && !Input")),
+    ("Navigation", "Stage all changes", "shift-s", crate::features::review::StageAllReviewChanges, Some("GentleReview && !Input")),
+    ("Navigation", "Commit & Push", "shift-p", crate::features::review::CommitAndPushReview, Some("GentleReview && !Input")),
+    ("Navigation", "Open selected file in editor", "o", crate::features::review::OpenReviewFile, Some("GentleReview && !Input")),
     ("Navigation", "Click hints", "ctrl-f", workspace::ClickHints, None),
     ("Navigation", "Toggle Files sidebar", command("cmd-b", "ctrl-b"), ToggleSidebar, None),
     ("Workspaces & tabs", "Go to tab 1", command("cmd-1", "ctrl-1"), ActivateTab1, None),
@@ -731,6 +746,8 @@ crate::app::shortcuts::define_shortcuts! {
     ("Agents", "Delete to line start", "ctrl-u", session::DeleteToLineStart, Some(session::CONTEXT)),
     ("Agents", "Delete to line end", if cfg!(target_os = "macos") { "ctrl-k" } else { "ctrl-shift-k" }, session::DeleteToLineEnd, Some(session::CONTEXT)),
     ("Agents", "Clear composer", "ctrl-c", session::ClearComposer, Some(session::CONTEXT)),
+    ("Navigation", "Scroll down half a page", "alt-shift-j", keyboard_scroll::ScrollConversationDown, Some("GentleSession || GentleScroll")),
+    ("Navigation", "Scroll up half a page", "alt-shift-k", keyboard_scroll::ScrollConversationUp, Some("GentleSession || GentleScroll")),
     // The composer's mic toggle, while the composer has the keyboard (the
     // handler keeps the keys for any other focus). Clear of the ctrl-space
     // leader: shift makes it another chord.

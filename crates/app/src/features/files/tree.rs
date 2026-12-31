@@ -280,9 +280,9 @@ pub struct FileTreeView {
     /// limit): said over the rows for the root, on its row for an open
     /// folder.
     cut: HashSet<PathBuf>,
-    /// The round of listings of the machine's folder under way, by number:
-    /// the poll starts no other meanwhile, so a slow machine never piles
-    /// them up.
+    /// The round of listings under way, by number, of the machine's folder
+    /// or of one here outside a repository: the poll starts no other
+    /// meanwhile, so a slow machine or disk never piles them up.
     round: Option<usize>,
     /// Rounds started, to tell the one under way from one left behind.
     rounds: usize,
@@ -445,10 +445,19 @@ impl FileTreeView {
                 };
                 if let Some((request, job)) = due {
                     let state = cx.background_executor().spawn(job).await;
-                    if this
-                        .update(cx, |this, cx| this.apply_git(request, state, cx))
-                        .is_err()
-                    {
+                    let applied = this.update(cx, |this, cx| {
+                        this.apply_git(request, state, cx);
+                        // Outside a repository no status says that files
+                        // came or went.
+                        if this.visible
+                            && this.tab == Tab::Files
+                            && this.there.is_none()
+                            && matches!(this.git, Some(None))
+                        {
+                            this.list_round(cx);
+                        }
+                    });
+                    if applied.is_err() {
                         break;
                     }
                 }
@@ -765,8 +774,22 @@ impl FileTreeView {
     }
 
     pub fn select_sidebar_tool(&mut self, git: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_sidebar_tool(git, window, cx);
+        self.focus_active_list(window, cx);
+    }
+
+    /// Restoring a layout must not move focus into a possibly hidden sidebar.
+    pub fn restore_sidebar_tool(&mut self, git: bool, window: &mut Window, cx: &mut Context<Self>) {
         let tab = if git { self.last_git_tab } else { Tab::Files };
         self.set_tab(tab, window, cx);
+    }
+
+    fn focus_active_list(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.tab {
+            Tab::Files if self.editing.is_none() => self.focus.focus(window, cx),
+            Tab::Changes => self.changes.focus_handle(cx).focus(window, cx),
+            _ => {}
+        }
     }
 
     fn set_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
@@ -788,15 +811,13 @@ impl FileTreeView {
     /// Show the Files tab and focus it.
     pub fn focus_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(Tab::Files, window, cx);
-        self.focus.focus(window, cx);
+        self.focus_active_list(window, cx);
     }
 
     /// Show the Changes tab and focus its list.
     pub fn focus_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tab(Tab::Changes, window, cx);
-        self.changes.update(cx, |changes, cx| {
-            changes.focus_handle(cx).focus(window, cx);
-        });
+        self.focus_active_list(window, cx);
     }
 
     fn refresh_git(&mut self, cx: &mut Context<Self>) {
@@ -812,21 +833,32 @@ impl FileTreeView {
         .detach();
     }
 
-    /// Re-list the root and every open folder: here each on its own; on
-    /// another machine in one round, one folder after another, and none
-    /// while a round is under way.
-    fn reload_listings(&mut self, cx: &mut Context<Self>) {
+    /// The folders the tree lists: the root and every open one.
+    fn listed_dirs(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = self.expanded.iter().cloned().collect();
         dirs.push(self.root.clone());
-        if self.there.is_none() {
-            for dir in dirs {
-                self.load_dir(dir, cx);
-            }
+        dirs
+    }
+
+    /// Re-list the root and every open folder: here each on its own; on
+    /// another machine in one round.
+    fn reload_listings(&mut self, cx: &mut Context<Self>) {
+        if self.there.is_some() {
+            self.list_round(cx);
             return;
         }
+        for dir in self.listed_dirs() {
+            self.load_dir(dir, cx);
+        }
+    }
+
+    /// Re-list them in one round, one folder after another, and none while
+    /// a round is under way.
+    fn list_round(&mut self, cx: &mut Context<Self>) {
         if self.round.is_some() {
             return;
         }
+        let dirs = self.listed_dirs();
         let round = self.rounds;
         self.rounds += 1;
         self.round = Some(round);
@@ -2007,11 +2039,15 @@ impl FileTreeView {
             // Not while a name field is open: its keys are its own.
             .when(self.editing.is_none(), |d| {
                 let ctx = if crate::shared::vim_keys::enabled(cx) {
-                    "FileTree vim"
+                    "FileTree vim GentleScroll"
                 } else {
-                    "FileTree"
+                    "FileTree GentleScroll"
                 };
-                d.key_context(ctx)
+                crate::shared::keyboard_scroll::surface(
+                    d.key_context(ctx),
+                    &self.scroll.0.borrow().base_handle,
+                    cx,
+                )
             })
             .on_action(cx.listener(Self::open))
             .on_action(cx.listener(Self::open_to_side))
@@ -2312,7 +2348,10 @@ impl FileTreeView {
         let active = self.tab == tab;
         let label = language::text(cx, label_key);
         ui::sidebar_section_tab(icon, label, count, active)
-            .on_click(cx.listener(move |this, _, window, cx| this.set_tab(tab, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.set_tab(tab, window, cx);
+                this.focus_active_list(window, cx);
+            }))
             .test_support()
     }
 }
@@ -2756,6 +2795,48 @@ mod show_ignored_tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[gpui::test]
+    fn half_page_keeps_the_selected_file(cx: &mut gpui_kit::TestAppContext) {
+        let dir = Scratch::new();
+        for ix in 0..150 {
+            std::fs::write(dir.0.join(format!("{ix}.txt")), "").unwrap();
+        }
+        cx.update(|cx| {
+            super::super::keyboard_scroll_tests::init(cx);
+            cx.set_global(super::ShowIgnored {
+                value: false,
+                path: None,
+            });
+        });
+        let (tree, cx) =
+            cx.add_window_view(|window, cx| super::FileTreeView::new(dir.0.clone(), window, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| tree.update(cx, |tree, cx| tree.focus_files(window, cx)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            tree.update(cx, |tree, cx| tree.select_sidebar_tool(true, window, cx))
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            use gpui_kit::Focusable as _;
+            assert!(tree.read(cx).changes.focus_handle(cx).is_focused(window));
+            tree.update(cx, |tree, cx| tree.select_sidebar_tool(false, window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| assert!(tree.read(cx).focus.is_focused(window)));
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        let (scroll, selected) = tree.read_with(cx, |tree, _| {
+            (tree.scroll.clone(), tree.selected.clone().unwrap())
+        });
+        super::super::keyboard_scroll_tests::half_page(&scroll, cx);
+        cx.update(|window, cx| {
+            let tree = tree.read(cx);
+            assert!(tree.focus.is_focused(window));
+            assert_eq!(tree.selected.as_ref(), Some(&selected));
+        });
     }
 
     #[gpui::test]
@@ -3334,6 +3415,66 @@ mod remote_tests {
         let badge = tree.read_with(cx, |tree, _| tree.changed.get(&edited).copied());
         std::fs::remove_dir_all(local.path()).unwrap();
         assert_eq!(badge, Some('M'));
+    }
+
+    /// The poll's next look, in a window on screen.
+    fn next_poll(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.executor().advance_clock(super::POLL);
+        cx.run_until_parked();
+    }
+
+    /// In a folder that is no git repository, what another program creates
+    /// shows by itself, in the root and in an open folder; a closed folder
+    /// isn't listed for it.
+    #[gpui::test]
+    fn files_made_outside_a_repository_show_by_themselves(cx: &mut TestAppContext) {
+        let local = scratch("no-git");
+        let (open, closed) = (local.join("open"), local.join("shut"));
+        std::fs::create_dir(&open).unwrap();
+        std::fs::create_dir(&closed).unwrap();
+        let (tree, cx) = open_tree(local.clone(), cx);
+        cx.update(|window, _| window.activate_window());
+        tree.update(cx, |tree, cx| {
+            tree.expanded.insert(open.clone());
+            tree.refresh(cx);
+        });
+        next_poll(cx);
+        assert_eq!(rows(&tree, cx), vec![open.clone(), closed.clone()]);
+        for folder in [&local, &open, &closed] {
+            std::fs::write(folder.join("a.txt"), "a").unwrap();
+        }
+        next_poll(cx);
+        let shown = rows(&tree, cx);
+        let listed_closed = tree.read_with(cx, |tree, _| tree.children.contains_key(&closed));
+        std::fs::remove_dir_all(&local).unwrap();
+        assert_eq!(
+            shown,
+            vec![
+                open.clone(),
+                open.join("a.txt"),
+                closed,
+                local.join("a.txt")
+            ]
+        );
+        assert!(!listed_closed);
+    }
+
+    /// In a repository git's status says when files come or go: the poll
+    /// lists nothing by itself.
+    #[gpui::test]
+    fn the_poll_lists_no_folder_of_a_repository(cx: &mut TestAppContext) {
+        let Some(local) = git::tests::stat_dirty_repo("files-poll") else {
+            return;
+        };
+        let (tree, cx) = open_tree(local.to_path_buf(), cx);
+        cx.update(|window, _| window.activate_window());
+        next_poll(cx);
+        next_poll(cx);
+        let (polls, rounds) = tree.read_with(cx, |tree, _| (tree.git_applied, tree.rounds));
+        std::fs::remove_dir_all(local.path()).unwrap();
+        assert!(polls > 1, "it polled");
+        assert_eq!(rounds, 0);
     }
 
     /// The folders `heard` was asked to list, in order.

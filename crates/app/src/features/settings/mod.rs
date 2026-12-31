@@ -58,6 +58,7 @@ mod workspaces;
 
 pub use claude::forget_claude_auth;
 pub use events::SettingsEvent;
+pub(crate) use pages::privacy_link;
 pub use snapshot::npm_name;
 
 use navigation::SettingsPage;
@@ -433,6 +434,11 @@ impl SettingsView {
     /// gentle-shell can start, as of the Setup & requirements checklist.
     pub fn setup_usable(&self, cx: &App) -> bool {
         self.setup.read(cx).usable()
+    }
+
+    /// The workspace hosts the focus path shared by compact and wide settings.
+    pub(crate) fn body_scroll(&self) -> &ScrollHandle {
+        &self.body_scroll
     }
 
     /// How far the body is scrolled; used by tests to check its scrollbar

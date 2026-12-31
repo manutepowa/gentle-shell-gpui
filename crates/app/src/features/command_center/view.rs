@@ -41,7 +41,7 @@ use crate::features::session::message::Attached;
 use crate::features::session::{SessionView, now_ms, prose, voice_confirm_card};
 use crate::features::workspace::{OpenWorkspaces, SessionKey, keyed_menu_item};
 use crate::shared::button::ActionButton;
-use crate::shared::{language, ui};
+use crate::shared::{keyboard_scroll, language, ui};
 
 /// What the menu of who gets the message is called among the open ones
 /// ([`popover_open`]).
@@ -230,7 +230,7 @@ impl Render for CommandCenter {
         let card = self.render_box(up.map_or(0., |(under, _)| under), window, cx);
         let screen = v_flex()
             .id("command-center")
-            .key_context(CONTEXT)
+            .key_context(format!("{CONTEXT} GentleScroll").as_str())
             .debug_selector(|| "command-center".into())
             .role(Role::Group)
             .aria_label(language::text(cx, "command_center.name"))
@@ -295,6 +295,15 @@ impl Render for CommandCenter {
             ),
             None => (talk, screen),
         };
+        // Reading a selection must not take keyboard focus from the message or map.
+        let scroll = if self.chosen.is_none() {
+            &self.map.scroll
+        } else if beside {
+            &self.panel_scroll
+        } else {
+            &self.page
+        };
+        let screen = keyboard_scroll::surface(screen, scroll, cx);
         let panel = self.render_panel(cx);
         let loads = self.follow_load(window, cx);
         let latest = self.render_latest(cx);
@@ -1134,7 +1143,7 @@ impl CommandCenter {
         let rows = waiting.into_iter().enumerate().filter_map(|(ix, key)| {
             let entry = self.entry(&key)?;
             let asks = self.asks(&key, cx);
-            let asks = asks.map(|question| one_line(&question.title, LINE_MOST));
+            let asks = asks.map(|question| one_line(&question.shown(cx).0, LINE_MOST));
             let from = format!("{} · {}", entry.title, place(entry));
             let (first, second) = match asks {
                 Some(asks) => (asks, from),
@@ -1312,7 +1321,8 @@ impl CommandCenter {
         let entry = self.entry(&talk.key).cloned();
         let title = entry.as_ref().map(|entry| entry.title.clone());
         let (key, title) = (talk.key.clone(), title.unwrap_or_else(|| self.title(&talk)));
-        let gone = match self.place(&talk, cx) {
+        let destination = self.place(&talk, cx);
+        let gone = match destination {
             Place::Here => None,
             Place::Moved => Some("command_center.moved"),
             Place::Away => Some("command_center.away"),
@@ -1366,7 +1376,7 @@ impl CommandCenter {
             language::text(cx, "command_center.close")
         };
         let (head, sub) = match &reading {
-            Some(question) => (question.title.clone(), format!("{title} · {place}")),
+            Some(question) => (question.shown(cx).0, format!("{title} · {place}")),
             None => (title, place),
         };
         let position = quiet("command-center-position", position).flex_1();
@@ -1407,7 +1417,23 @@ impl CommandCenter {
                     .children(failure),
             );
         if let Some(gone) = gone {
-            return panel.child(status("command-center-closed", language::text(cx, gone)));
+            let panel = panel.child(status("command-center-closed", language::text(cx, gone)));
+            return panel.when(destination == Place::Closed && self.written(cx), |panel| {
+                let label = language::text(cx, "command_center.reuse_draft");
+                panel.child(
+                    choice("command-center-reuse-draft", label.clone())
+                        .debug_selector(|| "command-center-reuse-draft".into())
+                        .text_sm()
+                        .child(div().min_w_0().child(label))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.pressed() {
+                                this.choose(None, window, cx);
+                                this.focus_message(window, cx);
+                            }
+                        }))
+                        .test_support(),
+                )
+            });
         }
         if unknown && reading.is_none() && self.asks(&key, cx).is_none() {
             let loading = loaded == Loaded::Loading;
@@ -2172,18 +2198,19 @@ impl CommandCenter {
         let shown = live || answered || away;
         let area = match &question.kind {
             QuestionKind::Choose(options) if shown => {
+                let labels = question.shown(cx).1;
                 let options = options.iter().enumerate();
                 let options = options.filter(|(_, option)| !OWN_WORDS.contains(&option.as_str()));
                 area.children(options.enumerate().map(|(at, (ix, option))| {
-                    let value = option.clone();
+                    let (value, label) = (option.clone(), labels[ix].clone());
                     let told = told.options.get(ix).filter(|told| told.label == *option);
                     let heard = match told.and_then(|told| told.description.as_ref()) {
-                        Some(means) => format!("{option}, {means}"),
-                        None => option.clone(),
+                        Some(means) => format!("{label}, {means}"),
+                        None => label.clone(),
                     };
                     let row = choice(("command-center-option", at), heard);
-                    let row = row.child(option_words(ix, option, told));
-                    self.option(row, at, value, live, cx)
+                    let row = row.child(option_words(ix, &label, told));
+                    self.option(row, at, value, label, live, cx)
                 }))
             }
             QuestionKind::Several(options) if shown => {
@@ -2210,7 +2237,7 @@ impl CommandCenter {
                         .aria_toggled(marked.into())
                         .child(checkbox_box(marked))
                         .child(option_words(ix, label, told));
-                    self.option(row, ix, option.clone(), live, cx)
+                    self.option(row, ix, option.clone(), label.to_string(), live, cx)
                 });
                 let rows: Vec<_> = rows.collect();
                 // What ends the list, as its agent calls it.
@@ -2364,13 +2391,14 @@ impl CommandCenter {
         })
     }
 
-    /// The `row` of the option `at`, which answers with `value` while the
-    /// question is `live`.
+    /// The `row` of the option `at`, read as `label`, which answers with
+    /// `value` while the question is `live`.
     fn option(
         &self,
         row: Stateful<Div>,
         at: usize,
         value: String,
+        label: String,
         live: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2388,7 +2416,7 @@ impl CommandCenter {
             .map(|row| match live {
                 true => row.on_click(cx.listener(move |this, _, window, cx| {
                     let answer = UiAnswer::Value(value.clone());
-                    this.answer(answer, &value, window, cx)
+                    this.answer(answer, &label, window, cx)
                 })),
                 false => row.opacity(0.6),
             })

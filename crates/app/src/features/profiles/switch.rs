@@ -25,7 +25,7 @@ use crate::shared::{language, ui};
 impl ProfilesView {
     /// An `apply_profile` hasn't been answered yet.
     fn applying(&self) -> bool {
-        self.remote().is_some_and(|remote| remote.applying())
+        self.asked.is_some() || self.remote().is_some_and(|remote| remote.applying())
     }
 
     /// Select `name` to apply it. Whether it can go as saved: with unsaved
@@ -481,7 +481,12 @@ impl Render for ProfileSwitch {
                     .pt_2()
                     .child(status)
             });
-        let content = v_flex()
+        let content = crate::shared::keyboard_scroll::surface(
+            v_flex().key_context("GentleScroll"),
+            &self.scroll,
+            cx,
+        );
+        let content = content
             .w_full()
             .debug_selector(|| "profile-switch".into())
             .child(ui::search_well(&self.search))

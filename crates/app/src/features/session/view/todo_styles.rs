@@ -155,11 +155,12 @@ fn token_ring(mut segments: [(u64, Hsla); 4], cx: &App) -> Div {
     if total == 0 {
         segments[0] = (1, ui::border_strong());
     }
+    const DIAMETER: f32 = 108.;
     let ring = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let center = bounds.center();
-            let width = bounds.size.width / 12.;
+            let width = bounds.size.width * (3. / DIAMETER);
             let radius = (bounds.size.width - width) / 2.;
             let mut start = 0.;
             for (count, color) in segments {
@@ -182,7 +183,14 @@ fn token_ring(mut segments: [(u64, Hsla); 4], cx: &App) -> Div {
                     }
                 }
                 if let Ok(path) = path.build() {
-                    window.paint_path(path, color);
+                    window.paint_path(
+                        path,
+                        if total == 0 {
+                            color
+                        } else {
+                            color.opacity(0.6)
+                        },
+                    );
                 }
                 start += sweep;
             }
@@ -193,13 +201,13 @@ fn token_ring(mut segments: [(u64, Hsla); 4], cx: &App) -> Div {
     v_flex()
         .relative()
         .flex_none()
-        .size(rems(96. / 16.))
+        .size(rems(DIAMETER / 16.))
         .items_center()
         .justify_center()
         .child(ring)
         .child(
             div()
-                .text_size(rems(18. / 16.))
+                .text_size(rems(16. / 16.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui::fg())
                 .child(gentle_core::transcript::format_tokens(total)),
@@ -801,12 +809,12 @@ impl SessionView {
             .role(Role::Button)
             .aria_label(language::text(cx, "session.stats.title"))
             .aria_expanded(!folded)
-            .px_2()
-            .py_1p5()
-            .gap_1p5()
-            .text_sm()
+            .px(rems(15. / 16.))
+            .py(rems(14. / 16.))
+            .gap_2()
+            .flex_wrap()
             .text_color(ui::fg())
-            .rounded_lg()
+            .rounded(rems(15. / 16.))
             .cursor_pointer()
             .hover(|d| d.bg(ui::surface_hover()))
             .on_mouse_down(
@@ -832,13 +840,12 @@ impl SessionView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_xs()
                     .text_color(ui::muted())
                     .children(sections.active_profile().map(|profile| profile.to_owned())),
             )
             .child(div().font_weight(FontWeight::SEMIBOLD).child(total))
             .when_some(plan.clone(), |d, plan| {
-                d.child(div().text_xs().text_color(ui::muted()).child(plan))
+                d.child(div().text_color(ui::muted()).child(plan))
             })
             .child(
                 Icon::new(if folded {
@@ -849,72 +856,60 @@ impl SessionView {
                 .xsmall()
                 .text_color(ui::muted()),
             );
-        let card = panel_shell().child(header);
+        let card = panel_shell()
+            .p_0()
+            .gap_0()
+            .rounded(rems(1.))
+            .text_size(rems(13. / 16.))
+            .line_height(rems(19. / 16.))
+            .child(header);
         if folded {
             return card;
         }
         let mut body = v_flex()
             .id("todo-panel-stats-body")
-            .max_h(rems(288. / 16.))
+            .max_h(rems(432. / 16.))
             .scroll_y()
-            .px_2()
-            .py_2()
+            .px_4()
+            .pt_1()
+            .pb_4()
             .gap_3()
-            .text_xs()
             .text_color(ui::muted());
         let Some(stats) = stats else {
             return card.child(body.child(language::text(cx, "session.details.unavailable")));
         };
         let parts = [
-            (
-                stats.input,
-                ui::purple(),
-                Some(IconName::ArrowDown),
-                "session.stats.input",
-            ),
-            (
-                stats.output,
-                ui::teal(),
-                Some(IconName::ArrowUp),
-                "session.stats.output",
-            ),
-            (
-                stats.cache_read,
-                ui::info(),
-                None,
-                "session.details.cache_read",
-            ),
+            (stats.input, ui::purple(), "session.stats.input"),
+            (stats.output, ui::teal(), "session.stats.output"),
+            (stats.cache_read, ui::petal(), "session.details.cache_read"),
             (
                 stats.cache_write,
                 ui::champagne(),
-                None,
                 "session.details.cache_write",
             ),
         ];
-        let segments = parts
-            .each_ref()
-            .map(|(count, color, _, _)| (*count, *color));
-        let mut legend = v_flex().flex_1().min_w_0();
-        for (i, (count, color, icon, key)) in parts.into_iter().enumerate() {
+        let segments = parts.map(|(count, color, _)| (count, color));
+        let mut legend = v_flex().w(rems(146. / 16.)).flex_grow().min_w_0();
+        for (i, (count, color, key)) in parts.into_iter().enumerate() {
             if key == "session.details.cache_write" && count == 0 {
                 continue;
             }
-            let marker = match icon {
-                Some(icon) => Icon::new(icon).small().text_color(color).into_any_element(),
-                None => div()
-                    .mx(rems(3. / 16.))
-                    .size(rems(10. / 16.))
-                    .rounded_full()
-                    .bg(color)
-                    .into_any_element(),
-            };
             legend = legend.child(
                 h_flex()
-                    .gap_1()
+                    .gap_2()
                     .when(i > 0, |d| {
-                        d.mt_2().pt_2().border_t_1().border_color(ui::border())
+                        d.mt(rems(10. / 16.))
+                            .pt(rems(10. / 16.))
+                            .border_t_1()
+                            .border_color(ui::border())
                     })
-                    .child(marker)
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(rems(7. / 16.))
+                            .rounded_full()
+                            .bg(color),
+                    )
                     .child(div().flex_1().min_w_0().child(language::text(cx, key)))
                     .child(
                         div()
@@ -929,6 +924,8 @@ impl SessionView {
             .child(
                 h_flex()
                     .flex_none()
+                    .flex_wrap()
+                    .justify_center()
                     .gap_3()
                     .child(token_ring(segments, cx))
                     .child(legend),
@@ -936,11 +933,11 @@ impl SessionView {
             .child(
                 h_flex()
                     .flex_none()
+                    .mt(rems(2. / 16.))
                     .justify_between()
                     .child(language::text(cx, "session.stats.cache_hit"))
                     .child(
                         div()
-                            .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ui::warning())
                             .child(
@@ -972,22 +969,27 @@ impl SessionView {
         let metric = |icon: AnyElement, value: String, unit: Option<String>| {
             h_flex()
                 .flex_none()
-                .gap_1()
+                .gap(rems(5. / 16.))
                 .child(icon)
-                .child(div().text_sm().text_color(ui::fg()).child(value))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ui::fg())
+                        .child(value),
+                )
                 .children(unit)
         };
         let clock = div()
             .relative()
-            .size(rems(14. / 16.))
+            .size(rems(16. / 16.))
             .rounded_full()
             .border_1()
             .border_color(ui::muted())
             .child(
                 div()
                     .absolute()
-                    .top(rems(2. / 16.))
-                    .left(rems(6. / 16.))
+                    .top(rems(3. / 16.))
+                    .left(rems(7. / 16.))
                     .size(rems(4. / 16.))
                     .border_l_1()
                     .border_b_1()
@@ -1044,7 +1046,7 @@ impl SessionView {
                 v_flex()
                     .flex_none()
                     .gap_1()
-                    .pt_2()
+                    .pt_3()
                     .border_t_1()
                     .border_color(ui::border())
                     .child(
@@ -1056,7 +1058,6 @@ impl SessionView {
                                     .flex_1()
                                     .min_w_0()
                                     .text_right()
-                                    .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(ui::fg())
                                     .child(model.model.clone()),

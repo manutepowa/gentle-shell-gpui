@@ -2,7 +2,7 @@
 //! file's diff on the left (Split or Unified) and the repository's changes on
 //! the right (the same [`ChangesView`] as the Files sidebar: Unstaged and
 //! Staged, stage, stash, commit). The composer's `±` button and
-//! `/gentle:changes` open it; Esc or its ✕ closes it.
+//! Alt+G or `/gentle:changes` open it; Esc or its ✕ closes it.
 
 use crate::shared::button::ActionButton;
 use std::path::PathBuf;
@@ -15,6 +15,19 @@ use gpui_kit::*;
 use crate::features::files::{ChangesEvent, ChangesView, FileView};
 use crate::shared::pane::CloseViewer;
 use crate::shared::{language, ui};
+
+actions!(
+    gentle,
+    [
+        NextChangedFile,
+        PreviousChangedFile,
+        ToggleReviewDiff,
+        NextReviewChange,
+        PreviousReviewChange,
+        ToggleReviewStage,
+        OpenReviewFile
+    ]
+);
 
 /// What the workspace does for the review.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,8 +60,10 @@ pub struct ReviewView {
 impl EventEmitter<ReviewEvent> for ReviewView {}
 
 impl Focusable for ReviewView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.diff
+            .as_ref()
+            .map_or_else(|| self.focus.clone(), |diff| diff.focus_handle(cx))
     }
 }
 
@@ -106,7 +121,7 @@ impl ReviewView {
                 ChangesEvent::Changed => {
                     this.shown = None;
                     if changes.read(cx).change_count() == 0 {
-                        this.diff = None;
+                        this.clear_diff(window, cx);
                     } else {
                         changes.update(cx, |changes, cx| changes.open_diff(cx));
                     }
@@ -128,7 +143,11 @@ impl ReviewView {
     /// first: the review's half of the window is too narrow for two sides
     /// of real code; Split wraps each side to fit).
     fn show_diff(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let focus_diff = self.navigation_focused(window, cx);
         if self.shown.as_ref() == Some(&path) {
+            if focus_diff {
+                self.focus_handle(cx).focus(window, cx);
+            }
             return;
         }
         let mode = self
@@ -138,13 +157,21 @@ impl ReviewView {
         let root = self.root.clone();
         let diff = cx.new(|cx| FileView::diff(root, path.clone(), window, cx));
         diff.update(cx, |diff, cx| diff.set_diff_mode(mode, cx));
+        if focus_diff {
+            diff.focus_handle(cx).focus(window, cx);
+        }
         self.diff = Some(diff);
         self.shown = Some(path);
         cx.notify();
     }
 
     /// The diff header's ✕ closes the diff, leaving the list.
-    fn on_close_viewer(&mut self, action: &CloseViewer, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_close_viewer(
+        &mut self,
+        action: &CloseViewer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self
             .diff
             .as_ref()
@@ -153,9 +180,83 @@ impl ReviewView {
             cx.propagate();
             return;
         }
+        self.clear_diff(window, cx);
+        cx.notify();
+    }
+
+    fn clear_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_handle(cx).is_focused(window) {
+            self.focus.focus(window, cx);
+        }
         self.diff = None;
         self.shown = None;
-        cx.notify();
+    }
+
+    // Only the panel, list and diff own review keys, never commit or stash inputs.
+    fn navigation_focused(&self, window: &Window, cx: &App) -> bool {
+        self.focus.is_focused(window)
+            || self.focus_handle(cx).is_focused(window)
+            || self
+                .changes
+                .as_ref()
+                .is_some_and(|list| list.focus_handle(cx).is_focused(window))
+    }
+
+    fn step_file(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(list) = &self.changes {
+            list.update(cx, |list, cx| list.review_adjacent(forward, cx));
+        }
+    }
+
+    fn step_change(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(diff) = &self.diff {
+            diff.update(cx, |view, cx| view.step_change(forward, cx));
+        }
+    }
+
+    fn toggle_stage(&mut self, _: &ToggleReviewStage, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(list) = &self.changes {
+            list.update(cx, |list, cx| list.toggle_selected_stage(cx));
+        }
+    }
+
+    fn open_file(&mut self, _: &OpenReviewFile, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(list) = &self.changes {
+            list.update(cx, |list, cx| list.review_open_file(window, cx));
+        }
+    }
+
+    fn toggle_mode(&mut self, _: &ToggleReviewDiff, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(diff) = &self.diff {
+            diff.update(cx, |view, cx| {
+                let mode = if view.diff_mode() == DiffMode::Unified {
+                    DiffMode::Split
+                } else {
+                    DiffMode::Unified
+                };
+                view.set_diff_mode(mode, cx);
+            });
+        }
     }
 
     fn render_empty(&self, cx: &App) -> Div {
@@ -277,6 +378,22 @@ impl Render for ReviewView {
             "review-screen",
             panel
                 .track_focus(&self.focus)
+                .key_context("GentleReview")
+                .on_action(cx.listener(|this, _: &NextChangedFile, window, cx| {
+                    this.step_file(true, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &PreviousChangedFile, window, cx| {
+                    this.step_file(false, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &NextReviewChange, window, cx| {
+                    this.step_change(true, window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &PreviousReviewChange, window, cx| {
+                    this.step_change(false, window, cx)
+                }))
+                .on_action(cx.listener(Self::toggle_stage))
+                .on_action(cx.listener(Self::open_file))
+                .on_action(cx.listener(Self::toggle_mode))
                 .on_action(cx.listener(Self::on_close_viewer))
                 .child(header)
                 .child(body),

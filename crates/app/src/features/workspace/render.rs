@@ -1270,6 +1270,9 @@ impl Render for Workspace {
             .relative()
             .size_full()
             .on_action(cx.listener(Self::on_toggle_floating_terminal))
+            .on_action(cx.listener(|this, _: &OpenChanges, window, cx| {
+                this.open_screen(Screen::Changes, this.active_session(), window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ClickHints, window, cx| {
                 this.click_hints.start(window, cx);
                 cx.notify();

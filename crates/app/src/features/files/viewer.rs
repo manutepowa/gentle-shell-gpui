@@ -693,6 +693,18 @@ impl FileView {
         self.edit.as_ref().is_some_and(|e| e.dirty)
     }
 
+    pub(crate) fn step_change(&self, forward: bool, cx: &mut App) {
+        if let Body::Diff(diff) = &self.body {
+            diff.update(cx, |state, cx| {
+                if forward {
+                    state.next_change(cx);
+                } else {
+                    state.previous_change(cx);
+                }
+            });
+        }
+    }
+
     /// How a diff shows its sides (see [`Self::set_diff_mode`]).
     pub fn diff_mode(&self) -> DiffMode {
         self.diff_mode

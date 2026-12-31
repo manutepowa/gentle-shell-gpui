@@ -79,7 +79,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("k", SelectPrev, vim_ctx),
         KeyBinding::new("g g", SelectFirst, vim_ctx),
         KeyBinding::new("shift-g", SelectLast, vim_ctx),
-        KeyBinding::new("s", StageSelected, vim_ctx),
+        KeyBinding::new(
+            "s",
+            StageSelected,
+            Some("GentleChanges && vim && !Input && !(GentleReview > GentleChanges)"),
+        ),
         KeyBinding::new("u", UnstageSelected, vim_ctx),
         KeyBinding::new("d", OpenSelected, vim_ctx),
     ]);
@@ -596,6 +600,21 @@ impl ChangesView {
         }
     }
 
+    fn deleted(entry: &StatusEntry, group: ChangeGroup) -> bool {
+        match group {
+            ChangeGroup::Staged => entry.index == 'D',
+            ChangeGroup::Unstaged | ChangeGroup::Untracked => entry.worktree == 'D',
+        }
+    }
+
+    pub(crate) fn review_open_file(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((group, entry)) = self.selected_entry()
+            && !Self::deleted(&entry, group)
+        {
+            self.open_file(&entry.path, window, cx);
+        }
+    }
+
     /// The context menu's Open file: the change's file in the editor; on
     /// another machine whose server reads its files, read there, read-only,
     /// as its Files open one; or why it can't open here.
@@ -681,6 +700,18 @@ impl ChangesView {
         cx.notify();
     }
 
+    pub(crate) fn review_adjacent(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let step = if forward {
+            gentle_core::list_nav::next
+        } else {
+            gentle_core::list_nav::prev
+        };
+        if let Some(ix) = step(self.selected_index(), &self.selectable_rows()) {
+            self.select_index(ix, cx);
+            self.open_diff(cx);
+        }
+    }
+
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
         let current = self.selected_index();
         if let Some(ix) = gentle_core::list_nav::prev(current, &self.selectable_rows()) {
@@ -724,6 +755,10 @@ impl ChangesView {
     }
 
     fn toggle_selected(&mut self, _: &ToggleSelected, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_selected_stage(cx);
+    }
+
+    pub(crate) fn toggle_selected_stage(&mut self, cx: &mut Context<Self>) {
         let Some((group, entry)) = self.selected_entry() else {
             return;
         };
@@ -1507,10 +1542,7 @@ impl ChangesView {
             )
             .context_menu(move |menu, _, cx| {
                 let entry = menu_entry.clone();
-                let deleted = match group {
-                    ChangeGroup::Staged => entry.index == 'D',
-                    ChangeGroup::Unstaged | ChangeGroup::Untracked => entry.worktree == 'D',
-                };
+                let deleted = Self::deleted(&entry, group);
                 let open = {
                     let (weak, path) = (weak.clone(), entry.path.clone());
                     move |_: &ClickEvent, window: &mut Window, cx: &mut App| {

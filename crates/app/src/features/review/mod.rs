@@ -25,6 +25,7 @@ actions!(
         NextReviewChange,
         PreviousReviewChange,
         ToggleReviewStage,
+        StageAllReviewChanges,
         StashReviewChanges,
         CommitAndPushReview,
         OpenReviewFile
@@ -234,6 +235,21 @@ impl ReviewView {
         }
     }
 
+    fn stage_all(
+        &mut self,
+        _: &StageAllReviewChanges,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.navigation_focused(window, cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(list) = &self.changes {
+            list.update(cx, |list, cx| list.stage_all(cx));
+        }
+    }
+
     fn stash_all(&mut self, _: &StashReviewChanges, window: &mut Window, cx: &mut Context<Self>) {
         if !self.navigation_focused(window, cx) {
             cx.propagate();
@@ -421,6 +437,7 @@ impl Render for ReviewView {
                     this.step_change(false, window, cx)
                 }))
                 .on_action(cx.listener(Self::toggle_stage))
+                .on_action(cx.listener(Self::stage_all))
                 .on_action(cx.listener(Self::stash_all))
                 .on_action(cx.listener(Self::commit_and_push))
                 .on_action(cx.listener(Self::open_file))

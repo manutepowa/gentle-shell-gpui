@@ -765,6 +765,16 @@ impl ChangesView {
         self.toggle(&entry, group, cx);
     }
 
+    pub(crate) fn stage_all(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_none()
+            && self
+                .tree()
+                .is_some_and(|tree| tree.entries.iter().any(|entry| entry.unstaged().is_some()))
+        {
+            self.git_op(git::stage_all, cx);
+        }
+    }
+
     /// `s` stages the selected entry; untracked files count as unstaged.
     fn stage_selected(&mut self, _: &StageSelected, _: &mut Window, cx: &mut Context<Self>) {
         let Some((group, entry)) = self.selected_entry() else {
@@ -1039,8 +1049,21 @@ impl ChangesView {
     }
 
     fn on_commit_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key == "enter" && event.keystroke.modifiers.secondary(cx) {
-            self.primary(window, cx);
+        let modifiers = &event.keystroke.modifiers;
+        if event.keystroke.key == "enter" && modifiers.secondary(cx) {
+            // In Review, Cmd/Ctrl+Shift+Enter publishes from the commit fields.
+            if modifiers.shift
+                && !modifiers.alt
+                && modifiers.control != modifiers.platform
+                && window
+                    .context_stack()
+                    .iter()
+                    .any(|c| c.contains("GentleReview"))
+            {
+                self.commit_and_push(window, cx);
+            } else {
+                self.primary(window, cx);
+            }
             cx.stop_propagation();
         }
     }

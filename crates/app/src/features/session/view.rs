@@ -2939,6 +2939,13 @@ thread_local! {
     pub(super) static RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+fn focused_text_view(window: &Window) -> bool {
+    window
+        .context_stack()
+        .last()
+        .is_some_and(|context| context.contains("TextView"))
+}
+
 impl Render for SessionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::shared::diagnostics::render("SessionView");
@@ -3080,6 +3087,25 @@ impl Render for SessionView {
                                 cx,
                             );
                         }))
+                        // Tool toggles need not focus anything, and links may
+                        // consume the click. Let any UI they open take priority.
+                        .capture_any_mouse_down(cx.listener(|_, _, window, cx| {
+                            if !crate::features::click_hints::is_hint_down(window) {
+                                return;
+                            }
+                            let before = window.focused(cx);
+                            let view = cx.weak_entity();
+                            window.defer(cx, move |window, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    if window.focused(cx) == before
+                                        || (this.focus_handle.contains_focused(window, cx)
+                                            && focused_text_view(window))
+                                    {
+                                        window.focus(&this.keyboard_target(cx), cx);
+                                    }
+                                });
+                            });
+                        }))
                         // A plain click on the conversation's text takes the
                         // keyboard into that text view, where typing goes
                         // nowhere: it goes back to the composer (or the
@@ -3090,11 +3116,7 @@ impl Render for SessionView {
                         .on_mouse_up(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseUpEvent, window, cx| {
-                                let in_text = window
-                                    .context_stack()
-                                    .last()
-                                    .is_some_and(|context| context.contains("TextView"));
-                                if in_text
+                                if focused_text_view(window)
                                     && gpui_kit::base::TextSelection::selected_text(window, cx)
                                         .is_empty()
                                 {

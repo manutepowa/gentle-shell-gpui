@@ -155,7 +155,7 @@ fn token_ring(mut segments: [(u64, Hsla); 4], cx: &App) -> Div {
     if total == 0 {
         segments[0] = (1, ui::border_strong());
     }
-    const DIAMETER: f32 = 108.;
+    const DIAMETER: f32 = 76.;
     let ring = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -810,7 +810,7 @@ impl SessionView {
             .aria_label(language::text(cx, "session.stats.title"))
             .aria_expanded(!folded)
             .px(rems(15. / 16.))
-            .py(rems(14. / 16.))
+            .py_2()
             .gap_2()
             .flex_wrap()
             .text_color(ui::fg())
@@ -872,8 +872,8 @@ impl SessionView {
             .scroll_y()
             .px_4()
             .pt_1()
-            .pb_4()
-            .gap_3()
+            .pb_2()
+            .gap_2()
             .text_color(ui::muted());
         let Some(stats) = stats else {
             return card.child(body.child(language::text(cx, "session.details.unavailable")));
@@ -898,8 +898,8 @@ impl SessionView {
                 h_flex()
                     .gap_2()
                     .when(i > 0, |d| {
-                        d.mt(rems(10. / 16.))
-                            .pt(rems(10. / 16.))
+                        d.mt(rems(4. / 16.))
+                            .pt(rems(4. / 16.))
                             .border_t_1()
                             .border_color(ui::border())
                     })
@@ -926,14 +926,13 @@ impl SessionView {
                     .flex_none()
                     .flex_wrap()
                     .justify_center()
-                    .gap_3()
+                    .gap_2()
                     .child(token_ring(segments, cx))
                     .child(legend),
             )
             .child(
                 h_flex()
                     .flex_none()
-                    .mt(rems(2. / 16.))
                     .justify_between()
                     .child(language::text(cx, "session.stats.cache_hit"))
                     .child(
@@ -1003,7 +1002,7 @@ impl SessionView {
                 .gap_2()
                 .border_t_1()
                 .border_color(ui::border())
-                .pt_3()
+                .pt_2()
                 .child(metric(
                     clock.into_any_element(),
                     ui::format_duration(stats.duration_ms),
@@ -1046,7 +1045,7 @@ impl SessionView {
                 v_flex()
                     .flex_none()
                     .gap_1()
-                    .pt_3()
+                    .pt_2()
                     .border_t_1()
                     .border_color(ui::border())
                     .child(

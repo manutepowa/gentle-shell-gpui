@@ -582,6 +582,7 @@ impl SessionView {
                         source,
                     )
                     .selectable(true)
+                    .plugin(links::AnswerLinks(cx.entity().downgrade()))
                     .on_link_click(links::on_link_click(cx.entity().downgrade()))
                     .style(ui::prose_style())
                     .list_style(ui::prose_list_style())
@@ -4258,6 +4259,7 @@ fn notice_card(level: NoticeLevel, text: &str) -> Div {
 pub(crate) fn prose(view: WeakEntity<SessionView>, state: &Entity<TextViewState>) -> TextView {
     TextView::new(state)
         .selectable(true)
+        .plugin(links::AnswerLinks(view.clone()))
         .on_link_click(links::on_link_click(view))
         .style(ui::prose_style())
         .list_style(ui::prose_list_style())

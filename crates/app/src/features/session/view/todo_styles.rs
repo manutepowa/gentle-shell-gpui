@@ -215,7 +215,12 @@ fn token_ring(mut segments: [(u64, Hsla); 4], cx: &App) -> Div {
         .child(language::text(cx, "usage.stats.chart.tokens_unit"))
 }
 
-fn panel_card(name: String, count: String, bar: Option<Div>, rows: Vec<AnyElement>) -> Div {
+fn panel_card(
+    name: String,
+    count: impl IntoElement,
+    bar: Option<Div>,
+    rows: Vec<AnyElement>,
+) -> Div {
     panel_shell()
         .child(
             h_flex()
@@ -1173,26 +1178,43 @@ impl SessionView {
             .debug_selector(|| "todo-panel-tasks-card".into())
         });
         let helpers = self.helpers_visible().then(|| {
-            let (active, rows) = self.helper_rows();
+            let mut rows = self.helpers();
+            // The desktop list has no timestamps of its own. Prefer later entries
+            // when the widget has no timing information or times are tied.
+            rows.reverse();
+            rows.sort_by_key(|helper| {
+                let latest = helper.live().and_then(|task| {
+                    let s = &task.summary;
+                    s.ended_at
+                        .or(s.last_activity_at)
+                        .or(s.started_at)
+                        .or(s.created_at)
+                });
+                (!helper.is_active(), std::cmp::Reverse(latest))
+            });
+            let active = rows.iter().take_while(|helper| helper.is_active()).count();
             let hidden = rows.len().saturating_sub(PANEL_ROWS);
             let mut items: Vec<AnyElement> = rows
                 .iter()
                 .take(if all { rows.len() } else { PANEL_ROWS })
-                .map(|(id, agent, status, color, label, _)| {
-                    // A click opens its activity.
-                    let id = id.clone();
+                .map(|helper| {
+                    let id = helper.id().to_owned();
+                    let dot = div().flex_none().size(rems(7. / 16.)).rounded_full().bg(
+                        crate::features::session::agents::status_color(helper.status()),
+                    );
+                    let marker = if helper.status() == "running" && !cx.reduce_motion() {
+                        ui::pulse(dot).into_any_element()
+                    } else {
+                        dot.into_any_element()
+                    };
+                    let model = helper.model_effort();
                     compact_row(
                         SharedString::from(format!("todo-panel-agent-{id}")),
                         "todo-panel-agent",
-                        div()
-                            .size(rems(7. / 16.))
-                            .rounded_full()
-                            .bg(*color)
-                            .into_any_element(),
-                        agent.clone(),
-                        // The model without its provider: "claude-haiku-5-5 · low".
-                        label.as_deref().map_or_else(
-                            || status.clone(),
+                        marker,
+                        helper.agent().to_owned(),
+                        model.as_deref().or_else(|| helper.label()).map_or_else(
+                            || helper.status().to_owned(),
                             |label| label.rsplit('/').next().unwrap_or(label).to_string(),
                         ),
                         language::text(cx, "session.todo.show_activity"),
@@ -1226,7 +1248,13 @@ impl SessionView {
             );
             panel_card(
                 language::text(cx, "session.todo.panel_agents"),
-                format!("{active} {active_unit} · {}", rows.len()),
+                div()
+                    .when(active > 0, |count| {
+                        count
+                            .text_color(ui::accent_icon())
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(format!("{active} {active_unit} · {}", rows.len())),
                 None,
                 items,
             )

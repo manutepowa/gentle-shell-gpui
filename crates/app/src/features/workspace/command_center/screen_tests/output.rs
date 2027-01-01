@@ -41,15 +41,19 @@ fn the_output_of_a_card_opens_at_its_end_and_esc_keeps_the_card(cx: &mut TestApp
     assert!(home.focused().contains(MODAL), "{}", home.focused());
     assert!(home.reads(ONE).1);
 
-    home.press("alt-shift-k");
+    // Don't force a workspace redraw: the shortcut must repaint the modal.
+    assert!(!home.heard().contains("jump-down"));
+    home.keys("alt-shift-k");
+    assert!(home.heard().contains("jump-down"));
     let (at, follows) = home.reads(ONE);
     assert!(!follows);
     home.said(ONE, "And one more");
     assert_eq!(home.reads(ONE), (at, false), "new output moves nothing");
     for _ in 0..4 {
-        home.press("alt-shift-j");
+        home.keys("alt-shift-j");
     }
     assert!(home.reads(ONE).1);
+    assert!(!home.heard().contains("jump-down"));
 
     home.press("escape");
     assert!(!home.shows(MODAL));

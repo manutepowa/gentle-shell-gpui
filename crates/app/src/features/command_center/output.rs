@@ -201,10 +201,12 @@ impl CommandCenter {
                     }
                 }
             }));
-        let modal = keyboard_scroll::on_scroll(modal, cx, |this, down, _, cx| {
+        let modal = keyboard_scroll::on_scroll(modal, cx, move |this, down, _, cx| {
             let shows = this.output.as_ref().and_then(|it| it.shows.clone());
             if let Some((agent, _)) = shows {
                 let _ = agent.update(cx, |agent, cx| agent.scroll_output(down, cx));
+                // The workspace paints these rows inline, not the session tab.
+                App::notify(cx, host);
             }
         });
         Some(

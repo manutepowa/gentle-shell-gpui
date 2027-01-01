@@ -245,6 +245,9 @@ pub fn run(
             let (handle, _) = opening
                 .await
                 .expect("failed to open the Gentle Shell window");
+            // App::activate is a no-op on Linux. Request focus on the newly opened window.
+            #[cfg(target_os = "linux")]
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
             // Weak, so quitting releases the workspace (and stops its tabs' backends).
             let workspace = built.take().expect("open_window ran its build closure");
             // ⌘Q / Ctrl+Q and the menu's Quit ask first too. A key's action

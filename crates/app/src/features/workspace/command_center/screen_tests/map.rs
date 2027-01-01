@@ -763,7 +763,27 @@ fn a_long_text_is_cut(cx: &mut TestAppContext) {
         let most = heard.map(|label| label.chars().count()).max();
         assert!(most.is_some_and(|most| most < 1000), "{most:?}");
         home.target("command-center-target-2");
-        home.says(said.trim());
+        // AccessKit splits the expanded paragraph into ordered text runs.
+        fn text(nodes: &Value, node: &Value, out: &mut String) {
+            if node["aria"]["role"] == "TextRun" {
+                out.push_str(node["aria"]["value"].as_str().unwrap());
+            } else if let Some(children) = node["children"].as_array() {
+                for child in children {
+                    text(nodes, &nodes[child.as_str().unwrap()], out);
+                }
+            }
+        }
+        let tree: Value = serde_json::from_str(&home.heard()).unwrap();
+        let nodes = &tree["nodes"];
+        let paragraph = nodes
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|node| node["element_id"] == "Name(\"command-center-said\")")
+            .unwrap();
+        let mut reply = String::new();
+        text(nodes, paragraph, &mut reply);
+        assert_eq!(reply.trim(), said.trim());
         let preview = gentle_core::command_center::one_line(&said, 2000);
         assert!(home.labels("command-center-said").contains(&preview));
 
@@ -773,6 +793,7 @@ fn a_long_text_is_cut(cx: &mut TestAppContext) {
         home.resized(1500., 1000. + f32::from(height), 1.);
         home.click("command-center-said-more");
         home.redraw();
+        assert!(home.bounds("command-center-said").size.height < height);
         let heard = home.heard().chars().count();
         assert!(heard < 60_000, "{heard} letters in all");
         home.click("command-center-see-all");
@@ -1096,7 +1117,7 @@ fn a_double_click_on_a_card_chooses_once(cx: &mut TestAppContext) {
     for _ in 0..3 {
         home.redraw();
     }
-    home.wheel("command-center-panel", -100.);
+    home.wheel("command-center-panel", -200.);
     let at = home.bounds("command-center-pill-15").center();
     assert!(
         home.bounds("command-center").contains(&at),

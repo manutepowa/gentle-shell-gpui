@@ -686,10 +686,13 @@ mod capture_tests {
                 let panel = cx.debug_bounds("floating-terminal").unwrap();
                 let input = cx.debug_bounds("terminal-input").unwrap();
                 let hide = cx.debug_bounds("floating-terminal-hide").unwrap();
-                let expected = (44_f32 * 16. * scale).min(width - 24. * scale);
                 assert!(
-                    (f32::from(panel.size.width) - expected).abs() <= 2.,
+                    (f32::from(panel.size.width) - width * 0.80).abs() <= 2.,
                     "{width} @ {scale}: {panel:?}"
+                );
+                assert!(
+                    (f32::from(panel.size.height) - height * 0.90).abs() <= 2.,
+                    "{height} @ {scale}: {panel:?}"
                 );
                 assert!(
                     panel.top() >= px(0.)

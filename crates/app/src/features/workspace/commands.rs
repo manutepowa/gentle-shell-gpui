@@ -835,8 +835,8 @@ mod tests {
         });
     }
 
-    /// `gsd` with no tab to open shows the folder's workspace behind the
-    /// floating terminal it was typed in, which keeps the keyboard.
+    /// A folder-only `gsd` keeps focus in the visible shell, not one
+    /// hidden by a workspace switch.
     #[cfg(unix)]
     #[gpui::test]
     fn gsd_folder_leaves_the_floating_terminal_its_keyboard(cx: &mut TestAppContext) {
@@ -859,19 +859,45 @@ mod tests {
             let shell = ws.floating_terminal().unwrap().view.clone();
             assert!(shell.focus_handle(cx).is_focused(window));
 
-            // A folder with no workspace yet, then one that has it.
-            for folder in [root.join("src"), root.clone(), root.join("src")] {
-                ws.open_request(gsd(folder.clone()), window, cx);
-                assert_eq!(ws.root(), folder);
-                assert!(ws.floating_terminal_visible());
-                assert!(shell.focus_handle(cx).is_focused(window), "{folder:?}");
-            }
+            // The first workspace inherits the launch shell. Selecting that
+            // same workspace again also leaves the shell in front.
+            let src = root.join("src");
+            ws.open_request(gsd(src.clone()), window, cx);
+            assert_eq!(ws.root(), src);
+            assert!(ws.floating_terminal_visible());
+            assert!(shell.focus_handle(cx).is_focused(window));
+            ws.open_request(gsd(src.clone()), window, cx);
+            assert!(ws.floating_terminal_visible());
+            assert!(shell.focus_handle(cx).is_focused(window));
+
+            ws.open_request(gsd(root.clone()), window, cx);
+            assert_eq!(ws.root(), root);
+            assert!(!ws.floating_terminal_visible());
+            assert!(!shell.focus_handle(cx).is_focused(window));
+            assert!(ws.focus.is_focused(window));
+            ws.on_toggle_floating_terminal(&toggle, window, cx);
+            let other = ws.floating_terminal().unwrap().view.clone();
+            assert_ne!(other, shell);
+            assert!(other.focus_handle(cx).is_focused(window));
+
+            ws.open_request(gsd(src.clone()), window, cx);
+            assert_eq!(ws.root(), src);
+            assert!(!ws.floating_terminal_visible());
+            assert!(!other.focus_handle(cx).is_focused(window));
+            assert!(ws.focus.is_focused(window));
+            ws.on_toggle_floating_terminal(&toggle, window, cx);
+            assert!(ws.floating_terminal_visible());
+            assert_eq!(ws.floating_terminal().unwrap().view, shell);
+            assert!(shell.read(cx).has_pty() && shell.focus_handle(cx).is_focused(window));
+            assert!(other.read(cx).has_pty());
 
             // Hidden, it takes nothing: the workspace gets the keyboard.
             ws.on_toggle_floating_terminal(&toggle, window, cx);
             ws.open_request(gsd(root), window, cx);
             assert!(!ws.floating_terminal_visible());
             assert!(!shell.focus_handle(cx).is_focused(window));
+            assert!(ws.focus.is_focused(window));
+            assert_eq!(ws.floating_terminal().unwrap().view, other);
         });
     }
 

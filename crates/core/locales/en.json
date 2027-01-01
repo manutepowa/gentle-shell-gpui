@@ -5053,6 +5053,7 @@
   "keymap.action.session::ToggleVoice": "Toggle voice",
   "keymap.action.terminal::BackTab": "Back tab",
   "keymap.action.terminal::Complete": "Complete",
+  "keymap.action.terminal::ToggleCopyMode": "Toggle copy mode",
   "keymap.action.terminal::Copy": "Copy",
   "keymap.action.terminal::Paste": "Paste",
   "keymap.action.terminal::PasteOrCtrlV": "Paste or ctrl v",

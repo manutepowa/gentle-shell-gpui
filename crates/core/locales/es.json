@@ -5053,6 +5053,7 @@
   "keymap.action.session::ToggleVoice": "Alternar dictado por voz",
   "keymap.action.terminal::BackTab": "Tabulador hacia atrás",
   "keymap.action.terminal::Complete": "Completar",
+  "keymap.action.terminal::ToggleCopyMode": "Alternar el modo de copia",
   "keymap.action.terminal::Copy": "Copiar la selección",
   "keymap.action.terminal::Paste": "Pegar",
   "keymap.action.terminal::PasteOrCtrlV": "Pegar o enviar Ctrl+V",

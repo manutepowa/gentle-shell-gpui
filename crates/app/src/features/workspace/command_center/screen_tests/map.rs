@@ -1113,25 +1113,13 @@ fn a_row_is_free_once_the_pointer_leaves(cx: &mut TestAppContext) {
 fn a_double_click_on_a_card_chooses_once(cx: &mut TestAppContext) {
     let (mut home, _served) = Home::with_folded(cx, 30);
     home.unfold();
-    home.cx.simulate_resize(size(px(700.), px(700.)));
-    for _ in 0..3 {
-        home.redraw();
-    }
+    // Keep the single column tall enough for the original pill and the
+    // different pill that moves under the pointer when the panel opens.
+    home.resized(700., 900., 1.);
     home.wheel("command-center-panel", -100.);
-    // The map scrolls separately inside the narrow page.
-    let screen = home.bounds("command-center");
-    let rows = home.bounds("command-center-map-rows");
-    let visible = screen.intersect(&rows);
-    let pill = "command-center-pill-15";
-    let delta = visible.center().y - home.bounds(pill).center().y;
-    home.cx.simulate_event(ScrollEvent {
-        position: visible.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), delta)),
-        ..Default::default()
-    });
-    home.redraw();
-    let at = home.bounds(pill).center();
-    assert!(visible.contains(&at), "pill at {at:?} in {visible:?}");
+    let at = home.bounds("command-center-pill-15").center();
+    assert!(home.bounds("command-center").contains(&at));
+    assert!(home.bounds("command-center-map-rows").contains(&at));
     home.double_click("command-center-pill-15");
     home.redraw();
     assert_eq!(home.talks_to(), "Quiet 13");

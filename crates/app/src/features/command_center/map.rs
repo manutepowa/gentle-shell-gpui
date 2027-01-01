@@ -1659,7 +1659,43 @@ impl CommandCenter {
         }
     }
 
-    /// The same with the subagent on that `line` under a card.
+    /// Choose the next session the map shows, or the previous one, around its
+    /// ends. With none of them chosen, it starts at the first or the last.
+    pub(super) fn step_session(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let chosen = self.target().map(|talk| talk.key);
+        let rows = self.map.drawn.iter();
+        let keys: Vec<_> = rows
+            .filter_map(|row| match &row.spot {
+                Spot::Session(key) => Some(key),
+                _ => None,
+            })
+            .collect();
+        let Some(last) = keys.len().checked_sub(1) else {
+            return;
+        };
+        let here = keys.iter().position(|key| chosen.as_ref() == Some(*key));
+        let to = match (here, forward) {
+            (Some(ix), true) if ix < last => ix + 1,
+            (Some(ix), false) if ix > 0 => ix - 1,
+            (_, true) => 0,
+            (_, false) => last,
+        };
+        if here == Some(to) {
+            return;
+        }
+        let key = keys[to].clone();
+        self.map.cursor = Some((Spot::Session(key.clone()), None));
+        self.map.on_agent = None;
+        self.choose(Some(key), window, cx);
+    }
+
+    /// The same as [`Self::choose_card`] with the subagent on that `line`
+    /// under a card.
     fn choose_agent(
         &mut self,
         key: &SessionKey,

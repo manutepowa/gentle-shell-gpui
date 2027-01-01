@@ -520,9 +520,13 @@ impl Render for Workspace {
             }
             None => (0., 0.),
         };
-        let mut which_key = self
-            .which_key_hint(cx)
-            .map(|hint| which_key::panel(&hint, cx));
+        let mut which_key = self.which_key_hint(cx).map(|hint| {
+            // Command Center has no active tab. Keep the workspace root's
+            // focus handle for dispatch and park the keyboard on the guide.
+            which_key::panel(&hint, cx).when(at_home && self.leader.is_some(), |panel| {
+                panel.track_focus(&self.pane_mode_focus)
+            })
+        });
         let workspace = v_flex()
             .size_full()
             .text_color(ui::fg())

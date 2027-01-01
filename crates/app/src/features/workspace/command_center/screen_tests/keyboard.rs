@@ -13,6 +13,25 @@ const FOCUS_MESSAGE: &str = "cmd-l";
 #[cfg(not(target_os = "macos"))]
 const FOCUS_MESSAGE: &str = "ctrl-shift-l";
 
+#[gpui::test]
+fn custom_leader_stays_visible_over_command_center(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    act(&home.workspace, &mut home.cx, |_, window, cx| {
+        let keys = gentle_core::keymap::parse(r#"{"leader":"alt-m"}"#);
+        crate::app::bind_keys_from(keys, cx);
+        crate::features::workspace::leader::watch_leader_keys(cx.weak_entity(), cx).detach();
+        window.activate_window();
+    });
+    let focus = home.focused();
+    home.keys("alt-m");
+    home.redraw();
+    assert!(home.shows("which-key"));
+    home.keys("escape");
+    home.redraw();
+    assert!(!home.shows("which-key"));
+    assert_eq!(home.focused(), focus);
+}
+
 impl Home {
     /// The cards a search for `text` leaves.
     pub(super) fn finds(&mut self, text: &str) -> Vec<String> {

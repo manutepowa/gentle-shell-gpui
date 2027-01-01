@@ -1503,6 +1503,10 @@ pub(super) mod tests {
                     tab_selection: None,
                     tab_search: cx.new(|cx| InputState::new(window, cx)),
                     save_task: Some(gpui_kit::Task::ready(())),
+                    #[cfg(target_os = "linux")]
+                    system_status: cx.new(super::super::system_status::SystemStatus::new),
+                    #[cfg(target_os = "linux")]
+                    status_inline: false,
                     _title_poll: gpui_kit::Task::ready(()),
                     _lifecycle: Vec::new(),
                     shell_check: Default::default(),
@@ -4488,6 +4492,10 @@ done"#;
                         tab_selection: None,
                         tab_search: cx.new(|cx| InputState::new(window, cx)),
                         save_task: Some(gpui_kit::Task::ready(())),
+                        #[cfg(target_os = "linux")]
+                        system_status: cx.new(super::super::system_status::SystemStatus::new),
+                        #[cfg(target_os = "linux")]
+                        status_inline: false,
                         _title_poll: gpui_kit::Task::ready(()),
                         _lifecycle: Vec::new(),
                         notices: cx.new(|_| Notices::default()),

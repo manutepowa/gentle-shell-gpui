@@ -1472,6 +1472,10 @@ pub(super) mod tests {
                         tab_selection: None,
                         tab_search: cx.new(|cx| InputState::new(window, cx)),
                         save_task: Some(Task::ready(())),
+                        #[cfg(target_os = "linux")]
+                        system_status: cx.new(super::super::system_status::SystemStatus::new),
+                        #[cfg(target_os = "linux")]
+                        status_inline: false,
                         _title_poll: Task::ready(()),
                         _lifecycle: Vec::new(),
                         shell_check: Default::default(),

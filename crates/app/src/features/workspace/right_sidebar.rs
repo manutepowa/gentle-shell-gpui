@@ -752,6 +752,9 @@ impl Workspace {
         };
         h_flex()
             .id(("layout-shortcut", tool as usize))
+            .when(tool == LayoutTool::Files, |button| {
+                button.debug_selector(|| "files-shortcut".into())
+            })
             .role(Role::Button)
             .aria_label(language::text(cx, tool.label_key()))
             .aria_toggled(selected.into())
@@ -1505,6 +1508,21 @@ mod narrow_window_tests {
         cx.run_until_parked();
     }
 
+    // Opening the dock changes the number and order of visible controls.
+    // Type the badge drawn beside Files in each layout.
+    fn hint_files(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes("ctrl-f");
+        cx.run_until_parked();
+        let files = cx.debug_bounds("files-shortcut").unwrap();
+        let label = workspace
+            .read_with(cx, |ws, _| ws.click_hints.label_for(files))
+            .expect("a hint for the Files shortcut");
+        for key in label.to_ascii_lowercase().chars() {
+            cx.simulate_keystrokes(&key.to_string());
+        }
+        cx.run_until_parked();
+    }
+
     #[gpui_kit::test]
     fn click_hints_focus_files_only_when_opening(cx: &mut TestAppContext) {
         let (workspace, mut cx, folder) = with_files(false, cx);
@@ -1522,8 +1540,7 @@ mod narrow_window_tests {
         let pane = workspace.read_with(&cx, |ws, cx| {
             ws.active_session().unwrap().read(cx).keyboard_target(cx)
         });
-        cx.simulate_keystrokes("ctrl-f s d");
-        cx.run_until_parked();
+        hint_files(&workspace, &mut cx);
         assert_eq!(at(1440., &workspace, &mut cx), Shown::Docked);
         assert!(cx.debug_bounds("file-tree-row-example.txt").is_some());
         assert!(cx.update(|window, cx| {
@@ -1543,12 +1560,11 @@ mod narrow_window_tests {
         act(&workspace, &mut cx, |ws, window, cx| {
             ws.focus_active(window, cx)
         });
-        // The dock adds toolbar hints before the Files shortcut.
-        cx.simulate_keystrokes("ctrl-f d a");
-        cx.run_until_parked();
+        hint_files(&workspace, &mut cx);
         assert!(!saved(&workspace, &mut cx));
         assert!(cx.update(|window, _| pane.is_focused(window)));
-        cx.simulate_click(gpui_kit::point(px(1413.), px(100.)), Modifiers::none());
+        let files = cx.debug_bounds("files-shortcut").unwrap();
+        cx.simulate_click(files.center(), Modifiers::none());
         cx.run_until_parked();
         assert!(saved(&workspace, &mut cx));
         assert!(cx.update(|window, _| pane.is_focused(window)));

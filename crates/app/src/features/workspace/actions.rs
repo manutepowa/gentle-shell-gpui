@@ -1366,6 +1366,10 @@ mod tests {
         cx.simulate_keystrokes("escape");
         draw(&mut cx);
         cx.update(|window, _| assert!(!search.is_focused(window)));
+        assert_eq!(escape_marks(&workspace, &mut cx), (true, true));
+        cx.simulate_event(gpui_kit::KeyUpEvent {
+            keystroke: Keystroke::parse("escape").unwrap(),
+        });
         assert_eq!(escape_marks(&workspace, &mut cx), (false, true));
     }
 

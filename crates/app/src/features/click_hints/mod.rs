@@ -349,6 +349,14 @@ impl Hints {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn label_for(&self, bounds: Bounds<Pixels>) -> Option<String> {
+        self.choices
+            .iter()
+            .find(|hint| bounds.contains(&hint.position))
+            .map(|hint| hint.label.to_string())
+    }
+
     /// Where each hint clicks.
     #[cfg(test)]
     pub(crate) fn positions(&self) -> Vec<Point<Pixels>> {

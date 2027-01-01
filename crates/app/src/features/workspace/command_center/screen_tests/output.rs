@@ -152,6 +152,9 @@ fn a_subagent_is_read_too(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hints_stay_in_the_output(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
+    let _keys = home.cx.update(|_, cx| {
+        crate::features::workspace::leader::watch_leader_keys(home.workspace.downgrade(), cx)
+    });
     home.long_output(ONE);
     home.click("command-center-card-0");
     home.redraw();
@@ -164,6 +167,10 @@ fn hints_stay_in_the_output(cx: &mut TestAppContext) {
     assert!(!hints.is_empty());
     assert!(hints.iter().all(|at| modal.contains(at)), "{hints:?}");
     home.press("escape");
+    assert!(
+        home.workspace
+            .read_with(&home.cx, |ws, _| ws.click_hints.positions().is_empty())
+    );
     assert!(home.shows(MODAL));
     home.press("escape");
     assert!(!home.shows(MODAL));

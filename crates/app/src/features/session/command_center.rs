@@ -764,7 +764,7 @@ impl SessionView {
 
     /// The whole task the call that launched the subagent `id` gave it, when
     /// the conversation on screen has that call and it says which one it was.
-    fn launch_task(&self, id: &str) -> Option<&str> {
+    pub(super) fn launch_task(&self, id: &str) -> Option<&str> {
         let transcript = self.history.live().unwrap_or(&self.transcript);
         transcript.items.iter().rev().find_map(|item| match item {
             Item::Tool {

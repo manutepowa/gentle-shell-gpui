@@ -1595,7 +1595,7 @@ impl SessionView {
         helper: Helper,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        match helper {
+        let activity = match helper {
             Helper::Legacy(task) | Helper::Structured(_, Some(task)) => {
                 self.render_thread(&task.summary.id, &task.thread, false, cx)
             }
@@ -1637,7 +1637,37 @@ impl SessionView {
                     ),
                 }
             }
-        }
+        };
+
+        let Some(prompt) = self
+            .launch_task(helper.id())
+            .or(helper.prompt())
+            .filter(|prompt| !prompt.trim().is_empty())
+        else {
+            return activity;
+        };
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .child(ui::section_label(language::text(
+                cx,
+                "session.agents.detail.task",
+            )))
+            .child(
+                ui::well_box()
+                    .w_full()
+                    .min_w_0()
+                    .flex_shrink_0()
+                    .px_3()
+                    .py_2()
+                    .text_sm()
+                    .text_color(ui::fg())
+                    .whitespace_normal()
+                    .child(prompt.to_string()),
+            )
+            .child(activity)
+            .into_any_element()
     }
 
     fn render_agents_table(

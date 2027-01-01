@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::FocusTrapElement as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
 
 use super::{CommandCenter, Note, Place, Talk};
@@ -178,6 +178,7 @@ impl CommandCenter {
         let modal = v_flex()
             .debug_selector(|| "command-output".into())
             .key_context(format!("{OUTPUT_CONTEXT} GentleScroll").as_str())
+            .focus_trap("command-output", &focus)
             .role(Role::Group)
             .aria_label(title.clone())
             .size_full()
@@ -222,7 +223,6 @@ impl CommandCenter {
                         .child(close),
                 )
                 .child(div().flex_1().min_h_0().min_w_0().child(body))
-                .focus_trap("command-output", &focus)
                 .into_any_element(),
         )
     }

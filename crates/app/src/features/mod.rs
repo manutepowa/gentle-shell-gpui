@@ -9,6 +9,7 @@ pub mod browser;
 pub mod canvas;
 pub mod click_hints;
 pub mod command_center;
+pub mod cursors;
 pub mod devices;
 pub mod diagnostics;
 pub mod docs;

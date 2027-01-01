@@ -39,7 +39,9 @@ use crate::features::session::command_center::{
 };
 use crate::features::session::message::Attached;
 use crate::features::session::{SessionView, now_ms, prose, voice_confirm_card};
-use crate::features::workspace::{NextTab, OpenWorkspaces, PrevTab, SessionKey, keyed_menu_item};
+use crate::features::workspace::{
+    NextTab, OpenWorkspaces, PrevTab, SessionKey, ToggleCommandOutput, keyed_menu_item,
+};
 use crate::shared::button::ActionButton;
 use crate::shared::{keyboard_scroll, language, ui};
 
@@ -246,6 +248,9 @@ impl Render for CommandCenter {
             )
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(Self::on_toggle_voice))
+            .on_action(cx.listener(|this, _: &ToggleCommandOutput, window, cx| {
+                this.toggle_output(window, cx);
+            }))
             // Here they go through the sessions: the workspace, which would
             // change tab, doesn't get them.
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {

@@ -4,7 +4,7 @@
 
 use crate::shared::button::ActionButton;
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,6 +41,7 @@ mod history_picker;
 mod links;
 mod live;
 mod model_picker;
+mod output;
 mod path_menu;
 mod paths;
 mod permissions;
@@ -62,6 +63,7 @@ pub(super) use cards::{custom_markdown, markdown_custom};
 pub(crate) use dialogs::{checkbox_box, checkbox_option, select_labels};
 use live::{ConfirmedSkill, Relay, Span, TICK, label_stamp, ticker_needed, track};
 pub(super) use live::{Live, RateLimit};
+pub(super) use output::Output;
 pub(super) use path_menu::PathMenu;
 pub(super) use paths::{PathLookup, ToolPath};
 #[cfg(test)]
@@ -99,6 +101,12 @@ pub(in crate::features::session) fn skill_key(ix: usize) -> usize {
 /// (sub 1 keeps it apart from the step's own fold).
 fn group_key(start: usize) -> usize {
     fold_key(start, 1, STEP)
+}
+
+/// The fold keys of `folds` whose item is still there, where `retained` says.
+fn moved_folds(folds: HashSet<usize>, retained: impl Fn(usize) -> Option<usize>) -> HashSet<usize> {
+    let moved = |key: usize| Some(fold_key(retained(key >> 16)?, (key >> 2) & 0x3fff, key & 3));
+    folds.into_iter().filter_map(moved).collect()
 }
 
 /// Lines of a collapsed tool input and output.
@@ -266,13 +274,10 @@ impl SessionView {
         let retained = |ix: usize| ix.checked_add_signed(row_delta).filter(|&ix| ix < count);
         // Folds change row heights too. Keep them on the surviving items,
         // never on the unrelated items now occupying their old indices.
-        self.expanded = self
-            .expanded
-            .drain()
-            .filter_map(|key| {
-                retained(key >> 16).map(|ix| fold_key(ix, (key >> 2) & 0x3fff, key & 3))
-            })
-            .collect();
+        self.expanded = moved_folds(std::mem::take(&mut self.expanded), retained);
+        if let Some(output) = &mut self.output {
+            output.moved(row_delta, count);
+        }
         let code = std::mem::take(&mut self.expanded_code);
         self.live.glide = None;
         self.live.rail_thumb = None;
@@ -383,9 +388,12 @@ impl SessionView {
         self.sync_live(cx);
         self.sync_genui_live(cx);
         let tail = self.tail_rows();
+        // Only the conversation is read over the Command center.
+        let reading = self.output.is_some();
         let header = HeaderKey {
-            hero: self.hero_shown(),
+            hero: self.hero_shown() && !reading,
             backend: match self.backend.status {
+                _ if reading => 1,
                 BackendStatus::Starting => 0,
                 BackendStatus::Ready(_) if self.reconnecting => 5,
                 BackendStatus::Ready(_) => 1,
@@ -2770,9 +2778,10 @@ impl SessionView {
         };
         let narrow =
             self.pane_width.get() < f32::from(rems(NARROW / 16.).to_pixels(window.rem_size()));
-        let hero = self.hero_shown();
+        let reading = self.output.is_some();
+        let hero = self.hero_shown() && !reading;
         // `render_backend_state` shows something unless the backend is ready.
-        let header = hero || !self.backend.is_ready();
+        let header = hero || (!reading && !self.backend.is_ready());
         let now = Instant::now();
         let content = match row {
             Row::Header => {
@@ -2971,8 +2980,6 @@ impl Render for SessionView {
         let rem_size = window.rem_size();
         self.list.follow_rem_size(rem_size);
         let scroll = self.scroll_estimate();
-        let width = self.pane_width.clone();
-        let view = cx.entity_id();
         let narrow = self.pane_width.get() < f32::from(rems(NARROW / 16.).to_pixels(rem_size));
         // An expanded generative UI surface takes the conversation's place;
         // the composer stays, to talk about it. A web view there hides while
@@ -3024,24 +3031,7 @@ impl Render for SessionView {
                     this.attach_paths(vec![drag.path.clone()], window, cx);
                 },
             ))
-            .child(
-                canvas(
-                    move |bounds, window, _| {
-                        let w = f32::from(bounds.size.width);
-                        if (w - width.get()).abs() > 1. {
-                            width.set(w);
-                            // A notify while the frame is drawn marks the
-                            // view without asking for another frame: this
-                            // frame was laid out for the old width, so ask
-                            // for the next one, drawn for the new (#1383).
-                            window.on_next_frame(move |_, cx| cx.notify(view));
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(self.pane_meter(cx))
             // The progress line sits over the conversation, in its flow, so
             // it never covers a message.
             .when_some(
@@ -3081,13 +3071,7 @@ impl Render for SessionView {
                         .min_h_0()
                         // A wheel or trackpad scroll takes over from a glide and
                         // shows the rail's thumb.
-                        .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                            this.on_user_scroll(cx);
-                            this.page_on_scroll(
-                                event.delta.pixel_delta(window.line_height()).y,
-                                cx,
-                            );
-                        }))
+                        .on_scroll(cx.listener(Self::on_wheel))
                         // Tool toggles need not focus anything, and links may
                         // consume the click. Let any UI they open take priority.
                         .capture_any_mouse_down(cx.listener(|_, _, window, cx| {
@@ -3144,31 +3128,7 @@ impl Render for SessionView {
                         )
                         .children(self.render_rail(&scroll, cx))
                         // Outside the list: showing progress must not move its rows.
-                        .children(self.history_status().map(|status| {
-                            h_flex()
-                                .absolute()
-                                .top_2()
-                                .left_4()
-                                .right_4()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .id("history-status")
-                                        .min_w_0()
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_md()
-                                        .bg(ui::popover_bg())
-                                        .text_color(ui::fg())
-                                        .text_sm()
-                                        .cursor_pointer()
-                                        .child(crate::shared::ui::click_target())
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.history_retry(cx)),
-                                        )
-                                        .child(status),
-                                )
-                        }))
+                        .children(self.render_history_status(cx))
                         // Text fades out as it reaches the composer, after
                         // Tern's, instead of cutting off on a hard edge. As
                         // tall as the column's bottom padding, so the last
@@ -3335,6 +3295,65 @@ impl Render for SessionView {
             })
             .children(self.genui.render_pinned(cx))
             .children(self.render_link_menu())
+    }
+}
+
+// ── What the tab and the Command center's reading share ────────────────────
+
+impl SessionView {
+    /// Measures the pane the conversation is in, behind it.
+    fn pane_meter(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let width = self.pane_width.clone();
+        let view = cx.entity_id();
+        canvas(
+            move |bounds, window, _| {
+                let w = f32::from(bounds.size.width);
+                if (w - width.get()).abs() > 1. {
+                    width.set(w);
+                    // A notify while the frame is drawn marks the
+                    // view without asking for another frame: this
+                    // frame was laid out for the old width, so ask
+                    // for the next one, drawn for the new (#1383).
+                    window.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// The wheel takes over from a glide, and asks for the page it nears.
+    fn on_wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_user_scroll(cx);
+        self.page_on_scroll(event.delta.pixel_delta(window.line_height()).y, cx);
+    }
+
+    /// That a page of history is on its way, or didn't come.
+    fn render_history_status(&self, cx: &mut Context<Self>) -> Option<Div> {
+        self.history_status().map(|status| {
+            h_flex()
+                .absolute()
+                .top_2()
+                .left_4()
+                .right_4()
+                .justify_center()
+                .child(
+                    div()
+                        .id("history-status")
+                        .min_w_0()
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(ui::popover_bg())
+                        .text_color(ui::fg())
+                        .text_sm()
+                        .cursor_pointer()
+                        .child(crate::shared::ui::click_target())
+                        .on_click(cx.listener(|this, _, _, cx| this.history_retry(cx)))
+                        .child(status),
+                )
+        })
     }
 }
 

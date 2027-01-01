@@ -17,6 +17,7 @@ mod motion;
 mod new_session;
 mod notices;
 mod one_input;
+mod output;
 mod pages;
 mod picked;
 mod profile;

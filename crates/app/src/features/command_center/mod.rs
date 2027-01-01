@@ -12,6 +12,7 @@ mod attach;
 mod map;
 mod motion;
 mod notice;
+mod output;
 mod traffic;
 mod view;
 mod voice;
@@ -48,6 +49,7 @@ use attach::{can_be_saved, image_name, restored};
 use map::Map;
 use motion::{Turn, Unfolding};
 use notice::NoticeText;
+use output::Output;
 use voice::{Destination, Dictation};
 use welcome::{Move, Placed, Welcome};
 
@@ -278,6 +280,8 @@ pub struct CommandCenter {
     load: Option<Load>,
     /// The session whose profile picker is open.
     picks_profile: Option<EntityId>,
+    /// The chosen session's output, read over the screen.
+    output: Option<Output>,
     /// The tab the user came from, by its id, and what had the keyboard there:
     /// the window goes back to them.
     pub came_from: Option<(usize, Option<WeakFocusHandle>)>,
@@ -607,6 +611,7 @@ impl CommandCenter {
             map_at: Rc::default(),
             load: None,
             picks_profile: None,
+            output: None,
         }
     }
 
@@ -890,6 +895,7 @@ impl CommandCenter {
     /// now, unless the user was answering something else.
     pub fn shown(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.shows = true;
+        self.drop_output(cx);
         self.had_keyboard = None;
         self.turn = None;
         self.map.back_to_top(window);
@@ -1020,8 +1026,11 @@ impl CommandCenter {
     }
 
     /// The keyboard comes to the screen: to what had it here, if it is still
-    /// shown, else to the message.
+    /// shown, else to the message. To the output, while it is read over it.
     pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_output(window, cx) {
+            return;
+        }
         match self.had_keyboard.clone() {
             Some(had) if had == self.panel_focus && !self.bare() => had.focus(window, cx),
             Some(had) if self.in_map(&had, cx) && !self.sessions.is_empty() => {
@@ -1067,6 +1076,7 @@ impl CommandCenter {
 
     /// The screen isn't shown any more: nothing is read for it.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
+        self.drop_output(cx);
         if std::mem::take(&mut self.shows) {
             self.leave_dictation(cx);
         }
@@ -1454,6 +1464,9 @@ impl CommandCenter {
 
     fn choose_to(&mut self, to: Option<Recipient>, window: &mut Window, cx: &mut Context<Self>) {
         self.set_chosen(to, cx);
+        if self.focus_output(window, cx) {
+            return;
+        }
         // With the pointer, to write to it. With the keys, where they are.
         let keys = window.last_input_was_keyboard();
         if self.chosen.is_some() && !keys {
@@ -1580,6 +1593,11 @@ impl CommandCenter {
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
         if keystroke.key == "escape" && !modifiers.modified() {
+            // Held since it closed the output, it leaves no card.
+            if event.is_held {
+                cx.stop_propagation();
+                return;
+            }
             if self.drop_dictation(window, cx) {
                 cx.stop_propagation();
                 return;

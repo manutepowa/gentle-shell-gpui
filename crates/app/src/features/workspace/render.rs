@@ -408,7 +408,11 @@ impl Render for Workspace {
                 popover_open(menu, false, window, cx);
             }
         }
-        let covered = self.covered(agents_session.is_some(), window, cx);
+        // The output read over the Command center covers the window too, but
+        // the leader works in it.
+        let reads_output = self.command_output_visible(cx);
+        let leader_covered = self.covered(agents_session.is_some(), window, cx);
+        let covered = leader_covered || reads_output;
         let home_hides_devices = self.home_hides_devices(cx);
         // A sidebar floating over the panes covers them too, so pane mode
         // ends when one opens.
@@ -450,7 +454,9 @@ impl Render for Workspace {
         // The leader guide keeps its own focus; anything that covers the
         // window or takes focus away cancels it (Esc handled in the guide).
         if self.leader.is_some()
-            && (covered || !window.is_window_active() || !self.pane_mode_focus.is_focused(window))
+            && (leader_covered
+                || !window.is_window_active()
+                || !self.pane_mode_focus.is_focused(window))
         {
             self.cancel_leader(window, cx);
         }
@@ -514,6 +520,9 @@ impl Render for Workspace {
             }
             None => (0., 0.),
         };
+        let mut which_key = self
+            .which_key_hint(cx)
+            .map(|hint| which_key::panel(&hint, cx));
         let workspace = v_flex()
             .size_full()
             .text_color(ui::fg())
@@ -1141,10 +1150,7 @@ impl Render for Workspace {
             .children(maximized)
             .children(self.render_badge_picker(window, cx))
             .children(self.render_context_menu(cx))
-            .children(
-                self.which_key_hint(cx)
-                    .map(|hint| which_key::panel(&hint, cx)),
-            )
+            .children(which_key.take_if(|_| !reads_output))
             .children(browser_dock_drag)
             // Dim the entire workspace body once. Insetting the scrim along
             // with the modal creates a visible rectangular edge in the gaps
@@ -1283,6 +1289,9 @@ impl Render for Workspace {
                 cx.notify();
             }))
             .child(workspace)
+            .children(self.render_command_output(window, cx))
+            // The leader's keys, over the output they were asked for in.
+            .children(which_key)
             .children(self.render_floating_terminal(cx))
             .children(self.click_hints.overlay())
     }

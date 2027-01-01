@@ -158,6 +158,7 @@ impl Workspace {
                     // Its handle survives, but the action can no longer reach
                     // the empty workspace through it.
                     if self.tab().is_none()
+                        && !self.command_output_visible(cx)
                         && !window.is_action_available(action.as_ref(), cx)
                         && window.is_action_available_in(action.as_ref(), &self.focus, cx)
                     {

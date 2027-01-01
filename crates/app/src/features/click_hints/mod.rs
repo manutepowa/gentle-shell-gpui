@@ -349,6 +349,12 @@ impl Hints {
         }
     }
 
+    /// Where each hint clicks.
+    #[cfg(test)]
+    pub(crate) fn positions(&self) -> Vec<Point<Pixels>> {
+        self.choices.iter().map(|hint| hint.position).collect()
+    }
+
     pub(crate) fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
         if self
             .owner

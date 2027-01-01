@@ -459,6 +459,8 @@ pub struct SessionView {
     _banner_anim: Task<()>,
     /// The conversation's virtualized list and its per-item display caches.
     list: view::TranscriptList,
+    /// The conversation is being read over the Command center.
+    output: Option<view::Output>,
     /// Where the live indicators of the conversation and the composer sit,
     /// and the layer that draws them moving (see [`crate::shared::overlay`]).
     live_slots: crate::shared::overlay::LiveSlots,
@@ -792,6 +794,7 @@ impl SessionView {
             banner_reveal: 0.0,
             _banner_anim: Task::ready(()),
             list: view::TranscriptList::new(),
+            output: None,
             live_slots,
             live_layer,
             chrome: None,
@@ -1277,6 +1280,9 @@ impl SessionView {
     /// (whose keys it reads), else the composer. Focusing it leaves what
     /// was typed in the dialog's field as it is.
     pub fn keyboard_target(&self, cx: &App) -> FocusHandle {
+        if let Some(output) = &self.output {
+            return output.focus.clone();
+        }
         match self.extension.dialogs.front().map(|d| &d.method) {
             Some(UiMethod::Input { .. } | UiMethod::Editor { .. }) => {
                 self.dialog_input.read(cx).focus_handle(cx)

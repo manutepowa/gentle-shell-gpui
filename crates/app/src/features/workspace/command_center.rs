@@ -961,6 +961,44 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Whether the output of a session is read over the Command center. A
+    /// screen opened meanwhile takes its place until it closes.
+    pub(super) fn command_output_visible(&self, cx: &App) -> bool {
+        let view = self.command_center.as_ref().map(|(view, _)| view);
+        self.home.is_some()
+            && self.selected_machine.is_none()
+            && self.overlay.is_none()
+            && view.is_some_and(|view| view.read(cx).output_open())
+    }
+
+    /// That output, where the floating terminal shows and as large.
+    pub(super) fn render_command_output(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if !self.command_output_visible(cx) {
+            return None;
+        }
+        let host = cx.entity_id();
+        let (view, _) = self.command_center.as_ref()?;
+        let output = view.update(cx, |view, cx| view.render_output(host, window, cx))?;
+        let (backdrop, _) = ui::screen(None);
+        let frame = div()
+            .debug_selector(|| "command-output-frame".into())
+            .relative()
+            .w(relative(0.80))
+            .h(relative(0.90))
+            .rounded_xl()
+            .border_1()
+            .border_color(crate::shared::panel_borders::edge(cx))
+            // Solid like menus and screens: the app's transparency
+            // would let the dimmed workspace bleed through the text.
+            .bg(ui::popover_bg())
+            .overflow_hidden();
+        Some(backdrop.occlude().p_0().child(frame.child(output)))
+    }
+
     /// Go back from the Command center to the tab it was on.
     pub(super) fn leave_command_center(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.home.take().is_some() {

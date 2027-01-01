@@ -98,6 +98,10 @@ impl SessionView {
             cx.propagate();
             return;
         }
+        self.half_page(down, cx);
+    }
+
+    pub(super) fn half_page(&mut self, down: bool, cx: &mut Context<Self>) {
         let state = self.list.state();
         let half = state.viewport_bounds().size.height * 0.5;
         let delta = if down { half } else { -half };

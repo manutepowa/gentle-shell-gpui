@@ -113,6 +113,7 @@ actions!(
         NewTab,
         NewTerminalTab,
         ToggleFloatingTerminal,
+        ToggleCommandOutput,
         ClickHints,
         OpenChanges,
         NewCanvasTab,

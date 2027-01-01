@@ -279,7 +279,7 @@ impl Home {
 #[gpui::test]
 fn a_long_list_of_subagents_shows_five(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
-    home.cx.simulate_resize(size(px(1500.), px(2000.)));
+    home.resized(THREE_CARD_WIDTH, 2000., 1.);
     home.works(ONE);
     twelve(&mut home);
     home.target("command-center-target-2");

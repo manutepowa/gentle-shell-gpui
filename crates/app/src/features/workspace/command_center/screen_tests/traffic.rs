@@ -899,6 +899,7 @@ impl Home {
 #[gpui::test]
 fn arrows_grow_as_their_session_is_chosen(cx: &mut TestAppContext) {
     let mut home = Home::all(cx);
+    home.resized(THREE_CARD_WIDTH, 1000., 1.);
     let (one, two) = ("command-center-card-0", "command-center-card-1");
     home.writes("Main is green", "s2", "m1");
     home.writes("Main is green", "s3", "m2");
@@ -1296,7 +1297,8 @@ fn a_quiet_map_asks_for_no_frames(cx: &mut TestAppContext) {
     assert_eq!(home.bounds("command-center-fold-here"), line);
     home.frames();
     assert_eq!(home.frames(), 0);
-    home.cx.simulate_resize(size(px(1500.), px(600.)));
+    home.cx
+        .simulate_resize(size(px(THREE_CARD_WIDTH), px(600.)));
     home.wheel("command-center-map-rows", -200.);
     let at = home.bounds("command-center-pill-30");
     home.hears(

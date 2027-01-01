@@ -87,6 +87,9 @@ fn confirm() -> UiMethod {
     }
 }
 
+// Leave room for three columns when the context panel takes half the row.
+const THREE_CARD_WIDTH: f32 = 2000.;
+
 const SELECT_ALL: &str = if cfg!(target_os = "macos") {
     "cmd-a"
 } else {

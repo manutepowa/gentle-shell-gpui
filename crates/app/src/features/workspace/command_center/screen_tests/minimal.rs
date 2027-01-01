@@ -167,6 +167,7 @@ fn a_chosen_subagent_leaves_the_folds_as_they_were(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_arrows_only_find_cards(cx: &mut TestAppContext) {
     let mut home = Home::full(cx);
+    home.resized(THREE_CARD_WIDTH, 2000., 1.);
     home.click("command-center-find");
     home.keys("tab tab home right right down down");
     home.redraw();

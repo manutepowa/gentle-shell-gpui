@@ -239,7 +239,7 @@ fn a_box_has_its_sessions_side_by_side(cx: &mut TestAppContext) {
             "Explore 3, Broken, failed, reading c.ts",
         ]
     );
-    for width in [1500., 440.] {
+    for width in [THREE_CARD_WIDTH, 440.] {
         home.cx.simulate_resize(size(px(width), px(2000.)));
         home.redraw();
         home.redraw();
@@ -388,6 +388,7 @@ fn a_card_chooses_its_session(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keyboard_goes_through_the_map(cx: &mut TestAppContext) {
     let mut home = Home::with_quiet(cx, 40);
+    home.resized(THREE_CARD_WIDTH, 1000., 1.);
     for n in [ONE, TWO, THREE] {
         home.ask(n, "q", select(&["Here", "There"]));
         home.redraw();
@@ -750,8 +751,8 @@ fn coming_back_to_the_map_shows_where_the_arrows_are(cx: &mut TestAppContext) {
     assert_eq!(home.talks_to(), "Quiet 59");
 }
 
-/// A long text is cut before it is drawn or read out, also one with no
-/// spaces to cut it at, as Chinese or Japanese have.
+/// Previews are short even without spaces to cut at. The reply itself is
+/// complete until the reader asks for less.
 #[gpui::test]
 fn a_long_text_is_cut(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
@@ -762,6 +763,16 @@ fn a_long_text_is_cut(cx: &mut TestAppContext) {
         let most = heard.map(|label| label.chars().count()).max();
         assert!(most.is_some_and(|most| most < 1000), "{most:?}");
         home.target("command-center-target-2");
+        home.says(said.trim());
+        let preview = gentle_core::command_center::one_line(&said, 2000);
+        assert!(home.labels("command-center-said").contains(&preview));
+
+        // Make room for the button below the full reply. Only the collapsed
+        // tree consists entirely of previews.
+        let height = home.bounds("command-center-said").size.height;
+        home.resized(1500., 1000. + f32::from(height), 1.);
+        home.click("command-center-said-more");
+        home.redraw();
         let heard = home.heard().chars().count();
         assert!(heard < 60_000, "{heard} letters in all");
         home.click("command-center-see-all");
@@ -910,6 +921,7 @@ fn the_arrows_go_to_what_takes_the_place(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_arrows_stay_on_their_subagent(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
+    home.resized(THREE_CARD_WIDTH, 1000., 1.);
     let _served = serve(vec![asleep("nap")], Vec::new(), &mut home.cx);
     let list = |home: &mut Home, ids: std::ops::Range<usize>, status: &str| {
         let mut ids: Vec<String> = ids.map(|n| format!("s{n}")).collect();
@@ -948,6 +960,7 @@ fn the_arrows_stay_on_their_subagent(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_held_enter_only_folds_the_subagents(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
+    home.resized(THREE_CARD_WIDTH, 1000., 1.);
     let _served = serve(vec![asleep("nap")], Vec::new(), &mut home.cx);
     let ids: Vec<String> = (0..9).map(|n| format!("s{n}")).collect();
     let agents: Vec<_> = ids
@@ -1085,6 +1098,10 @@ fn a_double_click_on_a_card_chooses_once(cx: &mut TestAppContext) {
     }
     home.wheel("command-center-panel", -100.);
     let at = home.bounds("command-center-pill-15").center();
+    assert!(
+        home.bounds("command-center").contains(&at),
+        "pill at {at:?}"
+    );
     home.double_click("command-center-pill-15");
     home.redraw();
     assert_eq!(home.talks_to(), "Quiet 13");

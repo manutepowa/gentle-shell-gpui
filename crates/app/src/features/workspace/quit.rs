@@ -19,14 +19,16 @@ impl Global for Asking {}
 impl Workspace {
     /// What quitting now would interrupt or lose, in every workspace.
     fn running_work(&self, cx: &App) -> Running {
-        let mut running = Running::default();
-        running.terminals = self
-            .spaces
-            .iter()
-            .filter_map(|space| space.floating_terminal.as_ref())
-            .chain(self.floating_terminal.iter())
-            .filter(|float| float.view.read(cx).running_command())
-            .count();
+        let mut running = Running {
+            terminals: self
+                .spaces
+                .iter()
+                .filter_map(|space| space.floating_terminal.as_ref())
+                .chain(self.floating_terminal.iter())
+                .filter(|float| float.view.read(cx).running_command())
+                .count(),
+            ..Running::default()
+        };
         for (id, pane) in &self.panes {
             if pane
                 .item

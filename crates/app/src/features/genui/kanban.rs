@@ -769,6 +769,7 @@ impl PanelView {
                             .role(Role::Button)
                             .aria_label(add_card_to.replace("{}", &column.label))
                             .child(add_card_label.clone())
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.start_add_card(Some(column_id.clone()), window, cx)
                             }))
@@ -790,6 +791,7 @@ impl PanelView {
                         ui::field()
                             .h(r(28.))
                             .bg(ui::surface())
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&adding.input).appearance(false).xsmall()),
                     ),
             );
@@ -956,6 +958,7 @@ impl PanelView {
             .when(card.agent.is_some() || card.agent_id.is_some(), |d| {
                 d.child(self.agent_row(card, cx))
             })
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1046,6 +1049,8 @@ impl PanelView {
             let field = |input: &Entity<InputState>| {
                 ui::field()
                     .h(rems(28. / 16.))
+                    .id(("hint-input", input.entity_id()))
+                    .child(crate::shared::ui::click_target())
                     .child(Input::new(input).appearance(false).xsmall())
             };
             return Some(

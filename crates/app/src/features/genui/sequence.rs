@@ -473,6 +473,7 @@ impl PanelView {
                     .when(picked, |d| d.bg(ui::accent().opacity(0.06)))
                     .when(dragging, |d| d.bg(ui::accent().opacity(0.1)))
                     .hover(|d| d.bg(ui::accent().opacity(0.06)))
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -538,6 +539,7 @@ impl PanelView {
                     .when(picked, |d| d.border_color(ui::accent()))
                     .cursor(CursorStyle::OpenHand)
                     .hover(|d| d.bg(look::hover_fill(tone)))
+                    .child(crate::shared::ui::click_target())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {

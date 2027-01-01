@@ -25,7 +25,7 @@ use crate::shared::{language, ui};
 impl ProfilesView {
     /// An `apply_profile` hasn't been answered yet.
     fn applying(&self) -> bool {
-        self.remote().is_some_and(|remote| remote.applying())
+        self.asked.is_some() || self.remote().is_some_and(|remote| remote.applying())
     }
 
     /// Select `name` to apply it. Whether it can go as saved: with unsaved
@@ -79,6 +79,9 @@ impl ProfileSwitch {
             }),
             // ↑/↓/Enter/Esc beat the focused search field.
             cx.intercept_keystrokes(move |event, window, cx| {
+                if window.default_prevented() {
+                    return;
+                }
                 let consumed = weak
                     .update(cx, |this, cx| this.key(&event.keystroke, window, cx))
                     .unwrap_or(false);
@@ -347,6 +350,7 @@ impl ProfileSwitch {
         div()
             .relative()
             .child(list)
+            .child(ui::focus_target(self.search.focus_handle(cx)))
             .vertical_scrollbar(&self.scroll)
             .into_any_element()
     }

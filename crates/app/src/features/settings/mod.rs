@@ -19,8 +19,10 @@ mod browser;
 mod bug_report;
 mod changelog;
 mod claude;
+mod cursors;
 mod devices;
 mod diagnostics;
+mod dictation;
 mod events;
 mod fonts;
 mod hydration;
@@ -57,6 +59,7 @@ mod workspaces;
 
 pub use claude::forget_claude_auth;
 pub use events::SettingsEvent;
+pub(crate) use pages::privacy_link;
 pub use snapshot::npm_name;
 
 use navigation::SettingsPage;
@@ -89,6 +92,7 @@ pub struct SettingsView {
     layout_profiles: LayoutProfiles,
     page: SettingsPage,
     body_scroll: ScrollHandle,
+    body_focus: FocusHandle,
     settings_search: Entity<InputState>,
     _settings_search: Subscription,
     shortcut_search: Entity<InputState>,
@@ -121,6 +125,7 @@ pub struct SettingsView {
     shell_update: upgrade::ShellUpdateUiState,
     /// Re-render as this app's own update moves along.
     _app_update: Subscription,
+    _cursors: Subscription,
     /// Notification configuration write feedback.
     notifications: notifications::NotificationUiState,
     /// Setup & requirements: the onboarding checklist, embedded.
@@ -168,6 +173,8 @@ pub struct SettingsView {
     /// The anonymous-usage-telemetry consent (`get_telemetry`,
     /// `set_telemetry`), which gentle-ai owns.
     telemetry: telemetry::TelemetryUi,
+    /// Dictation: the microphone, its test and the words, from Gentle Shell.
+    dictation: dictation::DictationUi,
     /// Appearance › Workspace's miniatures: the measured width, the pointed
     /// tile and the tiles' focus.
     previews: previews::Previews,
@@ -264,6 +271,8 @@ impl SettingsView {
         let setup_sub = cx.subscribe(&setup, |_, _, event, cx| {
             cx.emit(SettingsEvent::Setup(event.clone()));
         });
+        // Models › Sign-ins shows the subscriptions it finds.
+        cx.observe(&setup, |_, _, cx| cx.notify()).detach();
         let mut this = Self {
             cwd,
             tab_layout,
@@ -273,6 +282,7 @@ impl SettingsView {
             layout_profiles,
             page: SettingsPage::default(),
             body_scroll: ScrollHandle::new(),
+            body_focus: cx.focus_handle(),
             settings_search,
             _settings_search: settings_search_subscription,
             shortcut_search,
@@ -292,6 +302,9 @@ impl SettingsView {
                 let owner = workspace.downgrade();
                 let settings = cx.weak_entity();
                 cx.intercept_keystrokes(move |event, window, cx| {
+                    if window.default_prevented() {
+                        return;
+                    }
                     if owner
                         .upgrade()
                         .is_none_or(|ws| ws.read(cx).floating_terminal_visible())
@@ -320,6 +333,11 @@ impl SettingsView {
             background: background::BackgroundUiState::default(),
             shell_update: upgrade::ShellUpdateUiState::default(),
             _app_update: cx.observe_global::<app_update::AppUpdate>(|_, cx| cx.notify()),
+            _cursors: cx.observe_global::<crate::features::cursors::Cursors>(|this, cx| {
+                if this.page == SettingsPage::AppearanceThemes {
+                    cx.notify();
+                }
+            }),
             notifications: notifications::NotificationUiState::default(),
             setup,
             _setup: setup_sub,
@@ -346,6 +364,7 @@ impl SettingsView {
             runs_on: runs_on::RunsOn::new(window, cx),
             remote: remote::RemoteUi::new(window, cx),
             telemetry: telemetry::TelemetryUi::default(),
+            dictation: dictation::DictationUi::new(window, cx),
             previews: previews::Previews::default(),
         };
         #[cfg(test)]
@@ -384,6 +403,7 @@ impl SettingsView {
         self.fonts.refresh_placeholder(window, cx);
         self.keymap.refresh_placeholder(window, cx);
         self.bug_report.refresh_placeholder(window, cx);
+        self.dictation.refresh_placeholder(window, cx);
         cx.notify();
     }
 
@@ -496,6 +516,7 @@ impl SettingsView {
             self.load_changelog(cx);
         }
         self.page_opened(page, cx);
+        self.dictation_page_shown(page, cx);
         cx.notify();
     }
 
@@ -503,6 +524,9 @@ impl SettingsView {
     /// the update checks included.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         crate::features::setup::forget_engram_version();
+        if self.page == SettingsPage::DevicesDictation {
+            self.ask_dictation(cx);
+        }
         self.reload_with(true, cx);
     }
 
@@ -518,7 +542,9 @@ impl SettingsView {
         self.shell_config_changed(cx);
         self.background_changed(cx);
         self.sign_ins_changed(cx);
+        self.adopt_antigravity(cx);
         self.telemetry_changed(cx);
+        self.dictation_changed(cx);
     }
 
     /// Show what the active tab's Gentle Shell reported over what the files
@@ -547,6 +573,7 @@ impl SettingsView {
             }
         }
         self.adopt_sign_ins(cx);
+        self.adopt_antigravity(cx);
         cx.notify();
     }
 

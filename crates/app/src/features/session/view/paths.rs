@@ -329,6 +329,7 @@ impl MarkdownPlugin for AnswerPaths {
             .cursor_pointer()
             .font_family(cx.theme().font_family.clone())
             .child(chip)
+            .child(crate::shared::ui::click_target())
             .on_click(move |event, _, cx| {
                 open_path(&open, system_open_modifier(event.modifiers()), &view, cx);
             })

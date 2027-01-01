@@ -9,13 +9,77 @@
 //! looked for something to offer.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::text::{
+    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
+    markdown_ast::Node,
+};
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::*;
 
 use super::super::{SessionEvent, SessionView};
 use crate::features::browser::external;
-use crate::shared::language;
+use crate::shared::{language, ui};
+
+const NAME: &str = "answer-link";
+
+/// Give plain link labels a hitbox for click hints. Leave images and rich
+/// labels to the native renderer so their formatting survives.
+pub(super) struct AnswerLinks(pub WeakEntity<SessionView>);
+
+impl MarkdownPlugin for AnswerLinks {
+    fn name(&self) -> &str {
+        NAME
+    }
+
+    fn parse(&self, node: &Node, _: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        let Node::Link(link) = node else {
+            return None;
+        };
+        let [Node::Text(label)] = link.children.as_slice() else {
+            return None;
+        };
+        if label.value.trim().is_empty() || label.value.contains('\n') {
+            return None;
+        }
+        Some(
+            MarkdownNode::new(NAME, SharedString::from(link.url.clone())).text(label.value.clone()),
+        )
+    }
+
+    fn render_inline(
+        &self,
+        node: &MarkdownNode,
+        context: &InlineRenderContext,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Option<InlineElement> {
+        let url = node.data::<SharedString>()?.clone();
+        let view = self.0.clone();
+        let activate = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+            gpui_kit::base::TextSelection::end(window, cx);
+            cx.stop_propagation();
+            on_link_click(view.clone())(&url, event, window, cx);
+        };
+        let id = node.source_range().map_or(0, |range| range.start);
+        let label = SharedString::from(node.as_text().to_owned());
+        let link = div()
+            .id((NAME, id))
+            .role(Role::Link)
+            .aria_label(label.clone())
+            .cursor_pointer()
+            .text_size(context.font_size())
+            .line_height(context.line_height())
+            .text_color(cx.theme().link)
+            .text_decoration_1()
+            .hover(|link| link.text_color(cx.theme().link_hover))
+            .child(label)
+            .child(ui::click_target())
+            .on_click(activate.clone())
+            .on_aux_click(activate);
+        Some(InlineElement::new(link))
+    }
+}
 
 /// The open link menu: where it was asked for, and the focus to give back.
 pub(in crate::features::session) struct LinkMenu {
@@ -40,13 +104,27 @@ pub(super) fn on_link_click(
                 this.open_link_menu(url, position, window, cx)
             });
         } else if event.standard_click() || event.is_middle_click() {
-            if !gentle_core::web_browsers::is_web_url(url) {
+            let web = gentle_core::web_browsers::is_web_url(url);
+            let outside = !web || external::agent_pages(cx).outside();
+            if !web {
                 cx.open_url(url);
-            } else if external::agent_pages(cx).outside() {
+            } else if outside {
                 external::open(url, cx);
             } else {
                 let url = url.to_string();
                 let _ = view.update(cx, |_, cx| cx.emit(SessionEvent::OpenWeb(url)));
+            }
+            // External links consume the transcript's mouse-up. Restore focus
+            // after the hint finishes dispatching, including on Wayland.
+            if crate::features::click_hints::is_hint_click(window)
+                && (outside || external::window_on_wayland(cx))
+            {
+                let view = view.clone();
+                window.defer(cx, move |window, cx| {
+                    if let Some(view) = view.upgrade() {
+                        window.focus(&view.read(cx).keyboard_target(cx), cx);
+                    }
+                });
             }
         }
     }

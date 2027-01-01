@@ -636,6 +636,7 @@ impl PanelView {
                                 .into_any_element()
                         }),
                 )
+                .child(crate::shared::ui::click_target())
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.select_file(&path, window, cx)),
                 )
@@ -811,6 +812,7 @@ fn hunk_bar(bar: &HunkBar, view: &WeakEntity<PanelView>, text: &BarText) -> AnyE
                         .xsmall()
                         .text_color(ui::faint()),
                 )
+                .child(crate::shared::ui::click_target())
                 .child(Input::new(input).appearance(false).xsmall())
                 .into_any_element(),
         ),

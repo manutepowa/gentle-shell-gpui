@@ -98,6 +98,7 @@ pub fn chip<V: EventEmitter<DiagramEvent>>(
         .when(!unknown, |chip| {
             chip.cursor_pointer()
                 .hover(|d| d.bg(ui::surface_hover()))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     cx.emit(DiagramEvent::OpenRef(open.clone()));

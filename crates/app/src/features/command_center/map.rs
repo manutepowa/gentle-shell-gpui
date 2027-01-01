@@ -1029,7 +1029,9 @@ impl CommandCenter {
     fn tell_about(&mut self, cx: &App) {
         let mut sessions = std::mem::take(&mut self.sessions);
         for entry in &mut sessions {
-            let asks = self.asks(&entry.key, cx).map(|question| question.title);
+            let asks = self
+                .asks(&entry.key, cx)
+                .map(|question| question.shown(cx).0);
             let agent = self.agent(&entry.key);
             let agents = agent.map_or_else(Vec::new, |agent| agent.read(cx).subagents());
             let agents = agents.into_iter();
@@ -1059,7 +1061,7 @@ impl CommandCenter {
         }
         // Also one the map doesn't show.
         let mut agents = self.subagents_on(&key, Subagents::All, cx).into_iter();
-        let asks = self.asks(&key, cx).map(|question| question.title);
+        let asks = self.asks(&key, cx).map(|question| question.shown(cx).0);
         let alone = self.entry(&key).map(|entry| SessionEntry {
             about: asks.into_iter().collect(),
             ..entry.clone()
@@ -1228,6 +1230,7 @@ impl CommandCenter {
                     }))
                     .w(rems(240. / 16.))
                     .min_w(rems(120. / 16.))
+                    .child(crate::shared::ui::click_target())
                     .child(
                         Input::new(&self.map.search)
                             .appearance(false)
@@ -1358,6 +1361,7 @@ impl CommandCenter {
             })
             .cursor_pointer()
             .hover(|choice| choice.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, window, cx| this.choose_card(&key, window, cx)))
     }
 
@@ -1585,6 +1589,7 @@ impl CommandCenter {
                 .child(robot(24., words.color))
                 .child(v_flex().flex_1().min_w_0().child(name).children(task))
                 .child(div().flex_none().text_color(words.color).child(words.state))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.choose_agent(&of, line, &subagent, window, cx)
                 }))
@@ -1615,6 +1620,7 @@ impl CommandCenter {
                 .text_color(ui::muted())
                 .hover(|more| more.text_color(ui::fg()))
                 .child(div().truncate().child(label))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.pressed() {
                         this.toggle_subagents(&key, cx);
@@ -1653,7 +1659,43 @@ impl CommandCenter {
         }
     }
 
-    /// The same with the subagent on that `line` under a card.
+    /// Choose the next session the map shows, or the previous one, around its
+    /// ends. With none of them chosen, it starts at the first or the last.
+    pub(super) fn step_session(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let chosen = self.target().map(|talk| talk.key);
+        let rows = self.map.drawn.iter();
+        let keys: Vec<_> = rows
+            .filter_map(|row| match &row.spot {
+                Spot::Session(key) => Some(key),
+                _ => None,
+            })
+            .collect();
+        let Some(last) = keys.len().checked_sub(1) else {
+            return;
+        };
+        let here = keys.iter().position(|key| chosen.as_ref() == Some(*key));
+        let to = match (here, forward) {
+            (Some(ix), true) if ix < last => ix + 1,
+            (Some(ix), false) if ix > 0 => ix - 1,
+            (_, true) => 0,
+            (_, false) => last,
+        };
+        if here == Some(to) {
+            return;
+        }
+        let key = keys[to].clone();
+        self.map.cursor = Some((Spot::Session(key.clone()), None));
+        self.map.on_agent = None;
+        self.choose(Some(key), window, cx);
+    }
+
+    /// The same as [`Self::choose_card`] with the subagent on that `line`
+    /// under a card.
     fn choose_agent(
         &mut self,
         key: &SessionKey,
@@ -1855,6 +1897,7 @@ impl CommandCenter {
             .child(h_flex().flex_none().gap(rems(3.5 / 16.)).children(dots))
             .child(div().min_w_0().truncate().child(words))
             .child(div().flex_none().underline().text_color(ui::fg()).child(go))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(&machine, cx)))
             .test_support()
             .into_any_element()

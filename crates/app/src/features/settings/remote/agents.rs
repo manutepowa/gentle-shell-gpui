@@ -133,7 +133,7 @@ impl SettingsView {
         };
         // Asked in place; what changes meanwhile takes the question away.
         let asking = open && !on && self.remote.linking.as_deref() == Some(fingerprint.as_str());
-        let switch = switch(
+        let switch = switch_control(
             SharedString::from(format!("remote-agents:{fingerprint}")),
             on,
             cx.listener({
@@ -178,7 +178,13 @@ impl SettingsView {
                                     this.remote.linking = None;
                                     remote::turn_agents_on(&fingerprint, cx);
                                     cx.notify();
-                                })),
+                                }))
+                                .map(|button| {
+                                    div()
+                                        .id(("hint-agents-on", ix))
+                                        .child(crate::shared::ui::click_target())
+                                        .child(button)
+                                }),
                         )
                         .child(
                             Button::new(("remote-agents-cancel", ix))
@@ -189,7 +195,13 @@ impl SettingsView {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.remote.linking = None;
                                     cx.notify();
-                                })),
+                                }))
+                                .map(|button| {
+                                    div()
+                                        .id(("hint-agents-cancel", ix))
+                                        .child(crate::shared::ui::click_target())
+                                        .child(button)
+                                }),
                         ),
                 )
         });
@@ -198,7 +210,11 @@ impl SettingsView {
             .child(setting(
                 title,
                 hint,
-                div().debug_selector(|| shown.clone()).child(switch),
+                div()
+                    .id(("remote-agents-switch", ix))
+                    .debug_selector(|| shown.clone())
+                    .when(open, |d| d.child(crate::shared::ui::click_target()))
+                    .child(switch),
             ))
             .children(question)
             .children(
@@ -248,7 +264,16 @@ fn trouble_note(
                     .icon(Icon::new(IconName::RefreshCw))
                     .label(language::text(cx, "settings.remote.agents.try_again"))
                     .disabled(busy)
-                    .on_click(move |_, _, cx| remote::try_again(&fingerprint, trouble.again, cx)),
+                    .on_click(move |_, _, cx| remote::try_again(&fingerprint, trouble.again, cx))
+                    .map(|button| {
+                        div()
+                            .id(SharedString::from(format!(
+                                "hint-agents-again-{}-{}",
+                                id.0, id.1
+                            )))
+                            .when(!busy, |d| d.child(crate::shared::ui::click_target()))
+                            .child(button)
+                    }),
                 ),
             )
         })

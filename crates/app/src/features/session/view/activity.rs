@@ -440,6 +440,7 @@ impl SessionView {
                                     .when(!collapse, |d| d.child(edit.clone())),
                             )
                             .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+                            .child(crate::shared::ui::click_target())
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 let since = view.turn_since();
                                 if since.is_none() || view.live.stopping != since {
@@ -475,14 +476,7 @@ impl SessionView {
 
     /// Whether the helpers chip has anything to show (structured or legacy).
     pub(super) fn helpers_visible(&self) -> bool {
-        if self.desktop.subagents_ready() {
-            !self.desktop.subagents().is_empty()
-        } else {
-            self.activity
-                .agents
-                .as_ref()
-                .is_some_and(|a| !a.tasks.is_empty())
-        }
+        !self.helpers().is_empty()
     }
 
     /// Background jobs, while the session has any: the running count, in
@@ -689,73 +683,37 @@ impl SessionView {
     /// The helpers (subagents) to list, and how many are active: the
     /// structured list once the channel seeded it, the widget otherwise.
     pub(super) fn helper_rows(&self) -> (usize, Vec<HelperRow>) {
-        if self.desktop.subagents_ready() {
-            let agents = self.desktop.subagents();
-            (
-                agents
-                    .iter()
-                    .filter(|agent| gentle_core::activity::is_active_status(&agent.status))
-                    .count(),
-                agents
-                    .iter()
-                    .take(20)
-                    .map(|agent| {
-                        (
-                            agent.id.clone(),
-                            agent.agent.clone(),
-                            agent.status.clone(),
-                            crate::features::session::agents::status_color(&agent.status),
-                            gentle_core::activity::model_effort(
-                                agent.model.as_deref(),
-                                agent.thinking.as_deref(),
-                            ),
-                            Some(agent.last_step.to_string()),
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        } else {
-            match &self.activity.agents {
-                Some(activity) => (
-                    activity
-                        .tasks
-                        .iter()
-                        .filter(|task| task.summary.is_active())
-                        .count(),
-                    activity
-                        .tasks
-                        .iter()
-                        .take(20)
-                        .map(|task| {
-                            let s = &task.summary;
-                            (
-                                s.id.clone(),
-                                s.agent.clone(),
-                                s.status.clone(),
-                                crate::features::session::agents::status_color(&s.status),
-                                s.label.clone(),
-                                s.last_step
-                                    .as_deref()
-                                    .map(|step| gentle_core::text::first_line(step, 60)),
-                            )
-                        })
-                        .collect::<Vec<_>>(),
+        let helpers = self.helpers();
+        let active = helpers.iter().filter(|helper| helper.is_active()).count();
+        let rows = helpers.iter().take(20).map(|helper| {
+            // The widget's says its task, the structured one its model.
+            let (about, step) = match helper {
+                super::super::agents::Helper::Structured(agent, _) => {
+                    (helper.model_effort(), Some(agent.last_step.to_string()))
+                }
+                super::super::agents::Helper::Legacy(task) => (
+                    task.summary.label.clone(),
+                    task.summary
+                        .last_step
+                        .as_deref()
+                        .map(|step| gentle_core::text::first_line(step, 60)),
                 ),
-                None => (0, Vec::new()),
-            }
-        }
+            };
+            (
+                helper.id().to_string(),
+                helper.agent().to_string(),
+                helper.status().to_string(),
+                crate::features::session::agents::status_color(helper.status()),
+                about,
+                step,
+            )
+        });
+        (active, rows.collect())
     }
 
     /// How many helpers there are, past the rows [`Self::helper_rows`] lists.
     fn helper_total(&self) -> usize {
-        if self.desktop.subagents_ready() {
-            self.desktop.subagents().len()
-        } else {
-            self.activity
-                .agents
-                .as_ref()
-                .map_or(0, |activity| activity.tasks.len())
-        }
+        self.helpers().len()
     }
 
     /// Helpers (subagents): "1/3" active of total; the card lists each with
@@ -939,6 +897,7 @@ impl SessionView {
                         .child(files.to_string()),
                 )
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|_, _, _, cx| {
                     cx.emit(crate::features::session::SessionEvent::OpenScreen(
                         gentle_core::commands::Screen::Changes,
@@ -1073,6 +1032,7 @@ fn render_memory_button(
             )
         })
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(crate::features::session::SessionEvent::OpenMemory(
                 target.clone(),
@@ -1330,6 +1290,7 @@ pub(super) fn chip_popover(
                 .rounded_full()
                 .cursor(CursorStyle::Arrow)
                 .disabled(compacting)
+                .when(!compacting, |d| d.child(crate::shared::ui::click_target()))
                 .on_hover(move |hovered, _, cx| {
                     let _ = hover_session.update(cx, |session, cx| {
                         let hovered = *hovered && !session.usage.compacting;
@@ -1429,6 +1390,7 @@ pub(super) fn chip_popover(
                         .cursor_pointer()
                         .on_hover(keys.hover(ix))
                         .when(cursor == Some(ix), |d| d.bg(ui::surface_hover()))
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |state: &mut PopoverState, _, window, cx| {
                             state.dismiss(window, cx);
                             click(ix, window, cx);

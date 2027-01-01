@@ -403,6 +403,7 @@ impl Workspace {
                 .invisible()
                 .group_hover(hover.clone(), |s| s.visible())
                 .hover(|d| d.bg(ui::surface_hover()))
+                .child(crate::shared::ui::click_target())
                 .child(Icon::new(icon).xsmall().text_color(ui::muted()))
                 .tooltip(move |window, cx| ui::tooltip(tooltip.clone()).build(window, cx))
         };
@@ -430,6 +431,7 @@ impl Workspace {
                 let title = title.clone();
                 d.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.toggle_sidebar_project(toggle_name.as_ref(), cx);
             }))
@@ -533,14 +535,16 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The machine (its key) whose session a tab follows: such a tab lists
-    /// under that machine, not under its workspace.
+    /// The other machine (its key) whose session a tab follows: such a tab
+    /// lists under that machine, not under its workspace. One following this
+    /// computer by another of its addresses stays under its workspace.
     pub(in super::super) fn tab_machine(&self, state: &TabState, cx: &App) -> Option<String> {
         let TabState::Built { focused, .. } = state else {
             return None;
         };
         let session = self.panes.get(focused)?.session.as_ref()?.read(cx);
-        session.remote_session().map(|at| at.machine.clone())
+        let at = session.remote_session()?;
+        (!crate::features::remote::is_this_computer(&at.machine, cx)).then(|| at.machine.clone())
     }
 
     /// Whether open pane `id` shows a run finished unseen.
@@ -710,6 +714,7 @@ impl Workspace {
             .aria_selected(tab.shown)
             .debug_selector(|| format!("sidebar-tab-{space}-{index}"))
             .cursor_pointer()
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.open_sidebar_tab(space, index, event, window, cx)
             }));
@@ -778,6 +783,7 @@ impl Workspace {
                 .bg(ui::well())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_action(cx.listener(Self::cancel_tab_rename))
+                .child(crate::shared::ui::click_target())
                 .child(Input::new(&rename.input).appearance(false).xsmall())
                 .into_any_element();
         }

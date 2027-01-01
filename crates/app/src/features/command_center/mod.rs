@@ -12,9 +12,11 @@ mod attach;
 mod map;
 mod motion;
 mod notice;
+mod output;
 mod traffic;
 mod view;
 mod voice;
+mod welcome;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -49,7 +51,9 @@ use gpui_kit::component::notification::Notification;
 use map::Map;
 use motion::{Turn, Unfolding};
 use notice::NoticeText;
+use output::Output;
 use voice::{Destination, Dictation};
+use welcome::{Move, Placed, Welcome};
 
 pub use view::{NEW_MENU, PROFILE_MENU, TARGET_MENU, needs_you_text};
 
@@ -89,6 +93,12 @@ pub enum CommandCenterEvent {
     LoadAll,
     /// Open the panel of the workspaces over this screen.
     Workspaces,
+    /// Ask for the folder of the first session. Nothing opens in it.
+    Folder,
+    /// Open the profiles.
+    Profiles,
+    Providers,
+    ChooseModel,
     /// What is written and not sent, or who it is for, changed: it is to be
     /// saved ([`CommandCenter::unsent`]).
     Unsent,
@@ -162,6 +172,8 @@ pub struct CommandCenter {
     own_words: Vec<OwnWords>,
     /// A first message, while the user chooses the folder it goes to.
     first: Option<Message>,
+    /// The model of a first session is chosen once its folder is.
+    model_waits: bool,
     /// The panel it asked for ([`CommandCenterEvent::Workspaces`]), or the
     /// explorer that one leads to, is open: what is picked there is for it.
     picks: bool,
@@ -208,7 +220,7 @@ pub struct CommandCenter {
     /// The options of a question that have a number.
     option_focus: [FocusHandle; KEYS],
     /// The parts of the panel that hold its buttons ([`Part`]).
-    part_focus: [FocusHandle; 5],
+    part_focus: [FocusHandle; 6],
     /// The rows of the subagents listed, by their id, of the resources, by
     /// where they are, and what the notice has.
     agent_focus: HashMap<String, FocusHandle>,
@@ -226,6 +238,23 @@ pub struct CommandCenter {
     drawn: OnScreen,
     /// The screen's measured size, px at 100 %.
     size: Rc<Cell<Size<f32>>>,
+    /// Where it begins in the window.
+    screen_top: Rc<Cell<Pixels>>,
+    /// The welcome, while nothing is open anywhere.
+    welcome: Option<Welcome>,
+    /// The rose greeted, and nothing was opened since.
+    greeted: bool,
+    /// The user pressed something while the screen had only the box, before
+    /// the welcome.
+    used: bool,
+    /// That was what it had on the last frame.
+    bare_drawn: bool,
+    /// Where the box was on the last frame, and its way to another place.
+    boxed: Rc<Cell<Option<Placed>>>,
+    moving: Option<Move>,
+    /// The default model of a new session, as the welcome says it.
+    model: Option<String>,
+    connected: Option<bool>,
     map: Map,
     /// What the sessions, their subagents and the user tell each other, by
     /// the milliseconds since `began`.
@@ -254,6 +283,8 @@ pub struct CommandCenter {
     load: Option<Load>,
     /// The session whose profile picker is open.
     picks_profile: Option<EntityId>,
+    /// The chosen session's output, read over the screen.
+    output: Option<Output>,
     /// The tab the user came from, by its id, and what had the keyboard there:
     /// the window goes back to them.
     pub came_from: Option<(usize, Option<WeakFocusHandle>)>,
@@ -345,6 +376,8 @@ enum Part {
     /// What folds the subagents away, over them.
     Fold,
     Subagents,
+    /// The ones of the welcome.
+    Ideas,
 }
 
 struct Said {
@@ -524,6 +557,7 @@ impl CommandCenter {
             titles: HashMap::new(),
             own_words: Vec::new(),
             first: None,
+            model_waits: false,
             picks: false,
             on_the_way: Vec::new(),
             note: None,
@@ -558,6 +592,15 @@ impl CommandCenter {
             press: None,
             drawn: (None, None, None),
             size: Rc::default(),
+            screen_top: Rc::default(),
+            welcome: None,
+            greeted: false,
+            used: false,
+            bare_drawn: false,
+            boxed: Rc::default(),
+            moving: None,
+            model: None,
+            connected: None,
             map: Map::new(window, cx),
             traffic: Traffic::default(),
             noted_beside: false,
@@ -572,6 +615,7 @@ impl CommandCenter {
             map_at: Rc::default(),
             load: None,
             picks_profile: None,
+            output: None,
         }
     }
 
@@ -855,6 +899,7 @@ impl CommandCenter {
     /// now, unless the user was answering something else.
     pub fn shown(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.shows = true;
+        self.drop_output(cx);
         self.had_keyboard = None;
         self.turn = None;
         self.map.back_to_top(window);
@@ -985,10 +1030,13 @@ impl CommandCenter {
     }
 
     /// The keyboard comes to the screen: to what had it here, if it is still
-    /// shown, else to the message.
+    /// shown, else to the message. To the output, while it is read over it.
     pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = &self.external_editor {
             editor.view.focus_handle(cx).focus(window, cx);
+            return;
+        }
+        if self.focus_output(window, cx) {
             return;
         }
         match self.had_keyboard.clone() {
@@ -1036,10 +1084,15 @@ impl CommandCenter {
 
     /// The screen isn't shown any more: nothing is read for it.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
+        self.drop_output(cx);
         if std::mem::take(&mut self.shows) {
             self.leave_dictation(cx);
         }
         self.picks_profile = None;
+        self.used = false;
+        self.bare_drawn = false;
+        self.boxed.set(None);
+        self.moving = None;
         self.lighting = None;
         self.traffic.unseen();
         self.read_agent(false, cx);
@@ -1396,8 +1449,13 @@ impl CommandCenter {
         (Some(talk.clone()), subagent.map(str::to_string), reading)
     }
 
-    fn on_mouse_press(&mut self, event: &MouseDownEvent) {
+    fn on_mouse_press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         self.load.take_if(|load| !load.going);
+        if self.shows_whole(cx) {
+            // Nothing that couldn't be seen is pressed.
+            cx.stop_propagation();
+            return;
+        }
         self.press = (event.click_count <= 1).then(|| Press {
             on: self.drawn.clone(),
             key: None,
@@ -1405,6 +1463,7 @@ impl CommandCenter {
     }
 
     fn on_key_press(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
+        self.shows_whole(cx);
         if !self.message_focused(window, cx) {
             self.load.take_if(|load| !load.going);
         }
@@ -1460,6 +1519,9 @@ impl CommandCenter {
 
     fn choose_to(&mut self, to: Option<Recipient>, window: &mut Window, cx: &mut Context<Self>) {
         self.set_chosen(to, cx);
+        if self.focus_output(window, cx) {
+            return;
+        }
         // With the pointer, to write to it. With the keys, where they are.
         let keys = window.last_input_was_keyboard();
         if self.chosen.is_some() && !keys {
@@ -1586,6 +1648,11 @@ impl CommandCenter {
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
         if keystroke.key == "escape" && !modifiers.modified() {
+            // Held since it closed the output, it leaves no card.
+            if event.is_held {
+                cx.stop_propagation();
+                return;
+            }
             if self.drop_dictation(window, cx) {
                 cx.stop_propagation();
                 return;
@@ -2182,6 +2249,16 @@ impl CommandCenter {
         self.first.take()
     }
 
+    /// The model picker waits for the folder that the explorer asks for.
+    pub fn wait_to_choose_model(&mut self) {
+        self.model_waits = true;
+    }
+
+    /// Whether the model picker waited for the folder, which was chosen.
+    pub fn take_model_choice(&mut self) -> bool {
+        std::mem::take(&mut self.model_waits)
+    }
+
     /// What is picked in the panel that just opened is for this screen.
     pub fn wait_for_pick(&mut self) {
         self.picks = true;
@@ -2263,7 +2340,7 @@ impl CommandCenter {
     /// The panel closed: nothing was picked in it, and a message that waited
     /// for a folder stays.
     pub fn no_folder(&mut self, cx: &mut Context<Self>) {
-        self.picks = false;
+        (self.picks, self.model_waits) = (false, false);
         if self.first.take().is_some() {
             let why = language::text(cx, "command_center.refused.no_folder");
             self.note = Some(Note::refused(why));
@@ -2508,6 +2585,14 @@ impl CommandCenter {
             if !marks && !self.message_focused(window, cx) {
                 self.panel_focus.focus(window, cx);
             }
+            return;
+        }
+        // What is written is for this session: nobody else opens.
+        if self.written(cx) {
+            if let Some(chosen) = &mut self.chosen {
+                chosen.reading = None;
+            }
+            self.focus_message(window, cx);
             return;
         }
         let next = self.for_you.next_after(&talk.key).cloned();

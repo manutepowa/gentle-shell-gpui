@@ -29,7 +29,19 @@ pub(super) enum Choice {
 /// while a screen is open is the screen's, whichever part of it handles it.
 pub(super) fn watch_leader_keys(weak: WeakEntity<Workspace>, cx: &mut App) -> Subscription {
     cx.intercept_keystrokes(move |event, window, cx| {
+        if window.default_prevented() {
+            return;
+        }
         let _ = weak.update(cx, |this, cx| {
+            if this.click_hints.key(&event.keystroke, window, cx) {
+                // GPUI still calls every interceptor after stop_propagation.
+                // Mark this event for the session and screen interceptors
+                // registered after the workspace, even when Esc ended hints.
+                window.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             this.escape_over_screen(&event.keystroke, cx);
             this.leader_key(&event.keystroke, window, cx)
         });
@@ -146,6 +158,7 @@ impl Workspace {
                     // Its handle survives, but the action can no longer reach
                     // the empty workspace through it.
                     if self.tab().is_none()
+                        && !self.command_output_visible(cx)
                         && !window.is_action_available(action.as_ref(), cx)
                         && window.is_action_available_in(action.as_ref(), &self.focus, cx)
                     {
@@ -159,6 +172,8 @@ impl Workspace {
         }
         if self.start_leader(key, window, cx) {
             cx.stop_propagation();
+        } else if self.leader.is_none() {
+            translate_alt_hjkl(key, window, cx);
         }
     }
 
@@ -193,6 +208,49 @@ impl Workspace {
         cx.notify();
         true
     }
+}
+
+fn translate_alt_hjkl(key: &Keystroke, window: &mut Window, cx: &mut App) {
+    if key.modifiers != Modifiers::alt()
+        || window.default_prevented()
+        || window.has_pending_keystrokes()
+        || !crate::app::alt_hjkl_enabled(cx)
+    {
+        return;
+    }
+    let arrow = match key.key.as_str() {
+        "h" => "left",
+        "j" => "down",
+        "k" => "up",
+        "l" => "right",
+        _ => return,
+    };
+    let contexts = window.context_stack();
+    if contexts.iter().any(|c| c.contains(terminal::KEY_CONTEXT)) {
+        return;
+    }
+    // Review binds Alt+J/K to files, not arrows. Keep cursor movement in inputs.
+    if matches!(key.key.as_str(), "j" | "k")
+        && contexts.iter().any(|c| c.contains("GentleReview"))
+        && !contexts.iter().any(|c| c.contains("Input"))
+    {
+        return;
+    }
+
+    window.prevent_default();
+    cx.stop_propagation();
+    // Dispatch through the focused view's normal bindings and key handlers
+    // after the interceptor releases its mutable workspace borrow.
+    window.defer(cx, move |window, cx| {
+        window.dispatch_keystroke(
+            Keystroke {
+                key: arrow.into(),
+                key_char: None,
+                modifiers: Modifiers::default(),
+            },
+            cx,
+        );
+    });
 }
 
 #[cfg(test)]

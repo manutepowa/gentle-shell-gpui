@@ -79,7 +79,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("k", SelectPrev, vim_ctx),
         KeyBinding::new("g g", SelectFirst, vim_ctx),
         KeyBinding::new("shift-g", SelectLast, vim_ctx),
-        KeyBinding::new("s", StageSelected, vim_ctx),
+        KeyBinding::new(
+            "s",
+            StageSelected,
+            Some("GentleChanges && vim && !Input && !(GentleReview > GentleChanges)"),
+        ),
         KeyBinding::new("u", UnstageSelected, vim_ctx),
         KeyBinding::new("d", OpenSelected, vim_ctx),
     ]);
@@ -596,6 +600,21 @@ impl ChangesView {
         }
     }
 
+    fn deleted(entry: &StatusEntry, group: ChangeGroup) -> bool {
+        match group {
+            ChangeGroup::Staged => entry.index == 'D',
+            ChangeGroup::Unstaged | ChangeGroup::Untracked => entry.worktree == 'D',
+        }
+    }
+
+    pub(crate) fn review_open_file(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((group, entry)) = self.selected_entry()
+            && !Self::deleted(&entry, group)
+        {
+            self.open_file(&entry.path, window, cx);
+        }
+    }
+
     /// The context menu's Open file: the change's file in the editor; on
     /// another machine whose server reads its files, read there, read-only,
     /// as its Files open one; or why it can't open here.
@@ -681,6 +700,18 @@ impl ChangesView {
         cx.notify();
     }
 
+    pub(crate) fn review_adjacent(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let step = if forward {
+            gentle_core::list_nav::next
+        } else {
+            gentle_core::list_nav::prev
+        };
+        if let Some(ix) = step(self.selected_index(), &self.selectable_rows()) {
+            self.select_index(ix, cx);
+            self.open_diff(cx);
+        }
+    }
+
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
         let current = self.selected_index();
         if let Some(ix) = gentle_core::list_nav::prev(current, &self.selectable_rows()) {
@@ -724,10 +755,24 @@ impl ChangesView {
     }
 
     fn toggle_selected(&mut self, _: &ToggleSelected, _: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_selected_stage(cx);
+    }
+
+    pub(crate) fn toggle_selected_stage(&mut self, cx: &mut Context<Self>) {
         let Some((group, entry)) = self.selected_entry() else {
             return;
         };
         self.toggle(&entry, group, cx);
+    }
+
+    pub(crate) fn stage_all(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_none()
+            && self
+                .tree()
+                .is_some_and(|tree| tree.entries.iter().any(|entry| entry.unstaged().is_some()))
+        {
+            self.git_op(git::stage_all, cx);
+        }
     }
 
     /// `s` stages the selected entry; untracked files count as unstaged.
@@ -801,7 +846,7 @@ impl ChangesView {
         });
     }
 
-    fn open_stash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_stash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stash_message
             .update(cx, |state, cx| state.set_value("", window, cx));
         let input = self.stash_message.clone();
@@ -819,9 +864,11 @@ impl ChangesView {
                 .title(title.clone())
                 .description(why.clone())
                 .child(
-                    div()
-                        .pt_2()
-                        .child(ui::field().child(Input::new(&input).appearance(false).small())),
+                    div().pt_2().child(
+                        ui::field()
+                            .child(crate::shared::ui::click_target())
+                            .child(Input::new(&input).appearance(false).small()),
+                    ),
                 )
                 .ok_text(stash.clone())
                 .show_cancel(true)
@@ -862,6 +909,12 @@ impl ChangesView {
             Submit::Commit => self.commit(false, window, cx),
             Submit::Generate => self.generate(window, cx),
             Submit::Nothing => {}
+        }
+    }
+
+    pub(crate) fn commit_and_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_commit() && !self.generating && self.commit_button(cx).enabled() {
+            self.commit(true, window, cx);
         }
     }
 
@@ -996,8 +1049,21 @@ impl ChangesView {
     }
 
     fn on_commit_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key == "enter" && event.keystroke.modifiers.secondary(cx) {
-            self.primary(window, cx);
+        let modifiers = &event.keystroke.modifiers;
+        if event.keystroke.key == "enter" && modifiers.secondary(cx) {
+            // In Review, Cmd/Ctrl+Shift+Enter publishes from the commit fields.
+            if modifiers.shift
+                && !modifiers.alt
+                && modifiers.control != modifiers.platform
+                && window
+                    .context_stack()
+                    .iter()
+                    .any(|c| c.contains("GentleReview"))
+            {
+                self.commit_and_push(window, cx);
+            } else {
+                self.primary(window, cx);
+            }
             cx.stop_propagation();
         }
     }
@@ -1167,6 +1233,7 @@ impl ChangesView {
                     d.child(div().flex_none().w(rems(STATUS_COLUMN / 16.)))
                 }
             })
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(group, cx)))
             .test_support()
             .into_any_element()
@@ -1293,6 +1360,7 @@ impl ChangesView {
                     .text_color(ui::faint())
                     .child(count.to_string()),
             )
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.collapsed.remove(&key) {
                     this.collapsed.insert(key.clone());
@@ -1497,15 +1565,13 @@ impl ChangesView {
                     cx.notify();
                 }
             }))
+            .child(crate::shared::ui::click_target())
             .on_click(
                 cx.listener(move |this, _, window, cx| this.open_entry(&path, group, window, cx)),
             )
             .context_menu(move |menu, _, cx| {
                 let entry = menu_entry.clone();
-                let deleted = match group {
-                    ChangeGroup::Staged => entry.index == 'D',
-                    ChangeGroup::Unstaged | ChangeGroup::Untracked => entry.worktree == 'D',
-                };
+                let deleted = Self::deleted(&entry, group);
                 let open = {
                     let (weak, path) = (weak.clone(), entry.path.clone());
                     move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -1633,6 +1699,7 @@ impl ChangesView {
                 .py_1()
                 .track_scroll(&self.scroll),
             )
+            .child(ui::focus_target(self.focus.clone()))
             .vertical_scrollbar(&self.scroll)
             .map(|list| {
                 crate::shared::keyboard_scroll::surface(
@@ -1840,6 +1907,7 @@ impl ChangesView {
                                     .flex_1()
                                     .min_w_0()
                                     .text_size(rems(13. / 16.))
+                                    .child(crate::shared::ui::click_target())
                                     .child(Input::new(&self.summary).appearance(false).small()),
                             )
                             .child(
@@ -1861,6 +1929,7 @@ impl ChangesView {
                         div()
                             .text_size(rems(12.5 / 16.))
                             .text_color(ui::muted())
+                            .child(crate::shared::ui::click_target())
                             .child(Textarea::new(&self.description).appearance(false).small()),
                     ),
             )

@@ -455,7 +455,7 @@ impl Workspace {
 
     /// The shown tab's agent that `keep` accepts: the focused pane's, else
     /// the first pane's (a canvas pane's is the agent floating over it).
-    fn tab_session(
+    pub(super) fn tab_session(
         &self,
         cx: &App,
         keep: impl Fn(&Entity<SessionView>) -> bool,
@@ -501,7 +501,7 @@ impl Workspace {
     }
 
     /// Whether the right tool is on, and there was room for it.
-    fn right_tool_shown(&self) -> bool {
+    pub(super) fn right_tool_shown(&self) -> bool {
         self.right_tool_on() && !self.files_sidebar_motion.suspended
     }
 
@@ -537,10 +537,6 @@ impl Workspace {
             session.update(cx, |session, cx| session.close_agents_panel(cx));
         }
         cx.notify();
-    }
-
-    pub(super) fn navigation_visible(&self) -> bool {
-        self.layout_profiles.current().navigation_visible()
     }
 
     /// Capture live resize/visibility changes in just the active preset.
@@ -780,6 +776,12 @@ impl Workspace {
                     this.shortcut_menu(tool, event.position, window, cx);
                 }),
             )
+            .child(match &self.sidebar {
+                Some(tree) if tool == LayoutTool::Files && !selected => {
+                    ui::click_target_for(tree.focus_handle(cx)).into_any_element()
+                }
+                _ => ui::click_target().into_any_element(),
+            })
             .on_click(
                 cx.listener(move |this, _, window, cx| this.activate_shortcut(tool, window, cx)),
             )
@@ -877,6 +879,7 @@ impl Workspace {
                         ))
                         .build(window, cx)
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_click(
                         cx.listener(|this, _, window, cx| this.toggle_rail_panels(window, cx)),
                     )
@@ -1503,6 +1506,55 @@ mod narrow_window_tests {
     }
 
     #[gpui_kit::test]
+    fn click_hints_focus_files_only_when_opening(cx: &mut TestAppContext) {
+        let (workspace, mut cx, folder) = with_files(false, cx);
+        std::fs::write(folder.0.join("example.txt"), "").unwrap();
+        act(&workspace, &mut cx, |ws, _, cx| {
+            ws.sidebar
+                .as_ref()
+                .unwrap()
+                .update(cx, |tree, cx| tree.refresh(cx));
+        });
+        // The restored workspace omits the window's lifecycle subscriptions.
+        let _keys =
+            cx.update(|_, cx| super::super::leader::watch_leader_keys(workspace.downgrade(), cx));
+        assert_eq!(at(1440., &workspace, &mut cx), Shown::No);
+        let pane = workspace.read_with(&cx, |ws, cx| {
+            ws.active_session().unwrap().read(cx).keyboard_target(cx)
+        });
+        cx.simulate_keystrokes("ctrl-f s d");
+        cx.run_until_parked();
+        assert_eq!(at(1440., &workspace, &mut cx), Shown::Docked);
+        assert!(cx.debug_bounds("file-tree-row-example.txt").is_some());
+        assert!(cx.update(|window, cx| {
+            workspace
+                .read(cx)
+                .right_sidebar_focus
+                .contains_focused(window, cx)
+        }));
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        assert!(
+            nodes("example.txt", &mut cx)
+                .iter()
+                .any(|row| row["aria"]["selected"] == true)
+        );
+
+        act(&workspace, &mut cx, |ws, window, cx| {
+            ws.focus_active(window, cx)
+        });
+        // The dock adds toolbar hints before the Files shortcut.
+        cx.simulate_keystrokes("ctrl-f d a");
+        cx.run_until_parked();
+        assert!(!saved(&workspace, &mut cx));
+        assert!(cx.update(|window, _| pane.is_focused(window)));
+        cx.simulate_click(gpui_kit::point(px(1413.), px(100.)), Modifiers::none());
+        cx.run_until_parked();
+        assert!(saved(&workspace, &mut cx));
+        assert!(cx.update(|window, _| pane.is_focused(window)));
+    }
+
+    #[gpui_kit::test]
     fn a_tool_with_no_room_yields_and_comes_back(cx: &mut TestAppContext) {
         let (workspace, mut cx, _folder) = with_files(true, cx);
         // Launched narrow, and narrowed from a window that had room.
@@ -1664,5 +1716,41 @@ mod memory_follow_tests {
         cx.update(|window, cx| workspace.update(cx, |ws, cx| ws.switch_workspace(1, window, cx)));
         cx.run_until_parked();
         assert_eq!(shown(&workspace, &mut cx), empty, "back to the empty one");
+    }
+
+    /// S14: the docked Memory reads again each time it comes back on screen,
+    /// from another tool or from a closed sidebar, and only then.
+    #[gpui_kit::test]
+    fn docked_memory_reads_again_when_it_is_shown_again(cx: &mut TestAppContext) {
+        use super::super::LayoutTool;
+        use gpui_kit::{Context, Window};
+        let (workspace, mut cx) = drawn_workspaces(cx, vec![space_with("app", &[1])], 0, 1280., 1.);
+        // Whether drawing after `act` made it read; that read never leaves.
+        let mut reads = |act: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+            cx.update(|window, cx| {
+                workspace.update(cx, |ws, cx| act(ws, window, cx));
+                let _ = window.draw(cx);
+                let memory = workspace.read(cx).sidebar_memory.as_ref().unwrap();
+                let memory = memory.0.clone();
+                memory.update(cx, |memory, _| {
+                    let loading = memory.loading();
+                    memory.without_engram();
+                    loading
+                })
+            })
+        };
+        let memory: fn(&mut Workspace, &mut Window, &mut Context<Workspace>) =
+            |ws, window, cx| ws.select_right_tool(LayoutTool::Engram, window, cx);
+        assert!(reads(memory), "opened");
+        assert!(!reads(|_, _, cx| cx.notify()), "drawn again");
+        assert!(!reads(|ws, window, cx| {
+            ws.select_right_tool(LayoutTool::Agents, window, cx)
+        }));
+        assert!(reads(memory), "back from another tool");
+        assert!(!reads(|ws, window, cx| ws.toggle_sidebar(window, cx)));
+        assert!(
+            reads(|ws, window, cx| ws.toggle_sidebar(window, cx)),
+            "open again"
+        );
     }
 }

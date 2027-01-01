@@ -315,6 +315,7 @@ impl SessionView {
             .items_center()
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(language::text(cx, fold_key)).build(window, cx))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.todo.board_folded = !this.todo.board_folded;
                 cx.notify();
@@ -421,6 +422,7 @@ impl SessionView {
                     .gap_1p5()
                     .items_center()
                     .cursor_pointer()
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.todo.board_shut ^= bit;
                         cx.notify();
@@ -556,6 +558,7 @@ impl SessionView {
             .min_w_0()
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |_, _, _, cx| {
@@ -729,6 +732,7 @@ impl SessionView {
                 .items_center()
                 .cursor_pointer()
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(|_, _, _, cx| {
                     cx.emit(crate::features::session::SessionEvent::OpenScreen(
                         gentle_core::commands::Screen::Changes,

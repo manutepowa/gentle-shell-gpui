@@ -13,7 +13,7 @@ use super::layout::{control, section_described, setting, stacked, switch};
 use super::previews::{Choice, Group, widen_note};
 use super::{SettingsEvent, SettingsView};
 use crate::features::workspaces::{
-    LayoutPreset, LayoutProfile, LayoutProfiles, LayoutTool, TabLayout, ToolPlacement,
+    LayoutPreset, LayoutProfile, LayoutProfiles, LayoutTool, TabLayout, TabsSidebar, ToolPlacement,
 };
 use crate::shared::{language, ui};
 
@@ -474,6 +474,7 @@ fn preset_card(
         .when(selected, |d| d.bg(ui::accent().opacity(0.08)))
         .cursor_pointer()
         .hover(|d| d.bg(ui::surface_hover()))
+        .child(crate::shared::ui::click_target())
         .on_click(cx.listener(move |this, _, _, cx| {
             this.edit_presentation(|p| p.active = preset, cx);
         }))
@@ -522,6 +523,7 @@ fn choose_tabs(p: &mut LayoutProfile, layout: TabLayout) {
     }
     p.tabs_visible = true;
     p.tabs_sidebar_hidden = false;
+    p.tabs_sidebar = TabsSidebar::Automatic;
 }
 
 /// The tabs choices, in the order of their labels.

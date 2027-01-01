@@ -263,6 +263,7 @@ impl Menu {
                 }),
             )
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(crate::shared::ui::click_target())
             .on_click(
                 cx.listener(move |this, event, window, cx| this.on_click(ix, event, window, cx)),
             )

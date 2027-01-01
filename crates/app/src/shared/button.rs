@@ -402,6 +402,7 @@ impl RenderOnce for ActionButton {
             })
             .when(interactive, |d| {
                 d.cursor_pointer()
+                    .child(ui::click_target())
                     .map(|d| match self.variant {
                         Variant::Primary => d.hover(|s| s.bg(accent_active)),
                         Variant::Danger => d.hover(|s| s.opacity(0.9)),

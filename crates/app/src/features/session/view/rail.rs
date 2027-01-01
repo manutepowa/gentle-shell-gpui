@@ -98,6 +98,10 @@ impl SessionView {
             cx.propagate();
             return;
         }
+        self.half_page(down, cx);
+    }
+
+    pub(super) fn half_page(&mut self, down: bool, cx: &mut Context<Self>) {
         let state = self.list.state();
         let half = state.viewport_bounds().size.height * 0.5;
         let delta = if down { half } else { -half };
@@ -502,6 +506,7 @@ impl SessionView {
                     })
                     .cursor_pointer()
                     .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
+                    .child(ui::click_target_for(self.keyboard_target(cx)))
                     .on_click(cx.listener(move |this, _, _, cx| this.glide_to_item(ix, cx)))
                     .child(
                         div()
@@ -569,6 +574,7 @@ impl SessionView {
                             Tooltip::new(language::text(cx, "session.rail.latest_output"))
                                 .build(window, cx)
                         })
+                        .child(ui::click_target_for(self.keyboard_target(cx)))
                         .on_click(cx.listener(|this, _, _, cx| this.start_glide(Target::End, cx)))
                         .child(Icon::new(IconName::ArrowDown).small())
                         .test_support(),

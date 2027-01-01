@@ -127,7 +127,12 @@ pub fn run(
     url: Option<String>,
     requests: async_channel::Receiver<instance::Incoming>,
 ) {
-    let app = gpui_kit::application().with_assets(assets::AppAssets);
+    // A page's copy pastes from GTK, which can't answer GPUI's own read.
+    #[cfg(target_os = "linux")]
+    let app = crate::platform::page_clipboard::application();
+    #[cfg(not(target_os = "linux"))]
+    let app = gpui_kit::application();
+    let app = app.with_assets(assets::AppAssets);
     // Under a Wayland session the window runs on XWayland, where the in-app
     // browser can embed (`platform::display`).
     #[cfg(target_os = "linux")]
@@ -138,7 +143,9 @@ pub fn run(
     app.run(move |cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
+        crate::features::setup::choose_first_theme();
         themes::init(cx);
+        crate::features::cursors::init(cx);
         crate::features::browser::init(cx);
         #[cfg(target_os = "macos")]
         crate::platform::icons::set_dock_icon();
@@ -224,11 +231,12 @@ pub fn run(
                 // It holds still while that tab's agent works.
                 let shown = workspace.clone();
                 let working = workspace.clone();
-                cx.new(|_| {
+                cx.new(|cx| {
                     crate::shared::backdrop::Shell::new(
                         workspace,
                         move |cx| shown.read(cx).scene_app(cx),
                         move |cx| working.read(cx).scene_working(cx),
+                        cx,
                     )
                 })
             }
@@ -238,6 +246,9 @@ pub fn run(
             let (handle, _) = opening
                 .await
                 .expect("failed to open the Gentle Shell window");
+            // App::activate is a no-op on Linux. Request focus on the newly opened window.
+            #[cfg(target_os = "linux")]
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
             // Weak, so quitting releases the workspace (and stops its tabs' backends).
             let workspace = built.take().expect("open_window ran its build closure");
             // ⌘Q / Ctrl+Q and the menu's Quit ask first too. A key's action
@@ -304,11 +315,15 @@ pub fn run(
                         let _ = reply.send(result);
                         continue;
                     }
+                    instance::Incoming::Cursor(event) => {
+                        cx.update(|cx| crate::features::cursors::show(event, cx));
+                        continue;
+                    }
                     // An agent driving a page doesn't pull the window forward.
-                    instance::Incoming::Browser { op, reply } => {
+                    instance::Incoming::Browser { op, agent, reply } => {
                         let answered = handle.update(cx, |_, window, cx| {
                             workspace.update(cx, |w, cx| {
-                                w.browser_request(op, reply.clone(), window, cx)
+                                w.browser_request_from(op, agent, reply.clone(), window, cx)
                             })
                         });
                         if !matches!(answered, Ok(Ok(()))) {
@@ -454,9 +469,14 @@ pub fn bind_keys(cx: &mut App) -> Vec<String> {
 
 /// The user's keymap as last read, so the command key setting binds the
 /// keys again without reading the file.
-struct LoadedKeymap(keymap::Keymap);
+pub(crate) struct LoadedKeymap(keymap::Keymap);
 
 impl Global for LoadedKeymap {}
+
+pub(crate) fn alt_hjkl_enabled(cx: &App) -> bool {
+    cx.try_global::<LoadedKeymap>()
+        .is_some_and(|loaded| loaded.0.alt_hjkl)
+}
 
 /// Bind every shortcut again from the keymap read last (the command key
 /// changed). What was wrong in the file was reported when it was read.
@@ -565,7 +585,9 @@ pub(crate) fn bind_keys_from(user: keymap::Keymap, cx: &mut App) -> Vec<String> 
             ),
         }
     }
+    let freed = freed_output_keys(&bindings, cx);
     cx.bind_keys(bindings);
+    cx.bind_keys(freed);
     if let Some(issue) = user
         .leader
         .as_deref()
@@ -575,6 +597,27 @@ pub(crate) fn bind_keys_from(user: keymap::Keymap, cx: &mut App) -> Vec<String> 
     }
     cx.set_global(LoadedKeymap(user));
     messages
+}
+
+/// The default keys of the Command center's output that `user` unbinds
+/// everywhere, to bind them again after it: that takes them from Open folder,
+/// and GPUI would take them from every context with it. Unbound in their own
+/// context, or given to another action, they stay so.
+fn freed_output_keys(user: &[KeyBinding], cx: &App) -> Vec<KeyBinding> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let defaults = keymap.bindings().filter(|b| {
+        let action = b.action().as_any();
+        action.is::<workspace::ToggleCommandOutput>()
+    });
+    let freed = defaults.filter(|b| {
+        let same = user.iter().filter(|u| u.keystrokes() == b.keystrokes());
+        let same: Vec<_> = same.collect();
+        let own = (same.iter()).any(|u| u.predicate().is_some() && u.predicate() == b.predicate());
+        let everywhere = same.iter().rfind(|u| u.predicate().is_none());
+        !own && everywhere.is_some_and(|u| u.action().as_any().is::<NoAction>())
+    });
+    freed.cloned().collect()
 }
 
 /// Every binding in the keymap right now that runs an action, as the keymap
@@ -680,6 +723,17 @@ crate::app::shortcuts::define_shortcuts! {
     ("Workspaces & tabs", "Focus next pane (alternative)", "f6", FocusNextPane, None),
     #[cfg(not(target_os = "macos"))]
     ("Workspaces & tabs", "Focus previous pane (alternative)", "shift-f6", FocusPrevPane, None),
+    ("Navigation", "Open changes", "alt-g", workspace::OpenChanges, None),
+    ("Navigation", "Next changed file", "alt-j", crate::features::review::NextChangedFile, Some("GentleReview")),
+    ("Navigation", "Previous changed file", "alt-k", crate::features::review::PreviousChangedFile, Some("GentleReview")),
+    ("Navigation", "Toggle split and unified diff", "i", crate::features::review::ToggleReviewDiff, Some("GentleReview")),
+    ("Navigation", "Next change block", "n", crate::features::review::NextReviewChange, Some("GentleReview && !Input")),
+    ("Navigation", "Previous change block", "shift-n", crate::features::review::PreviousReviewChange, Some("GentleReview && !Input")),
+    ("Navigation", "Stage or unstage selected file", "s", crate::features::review::ToggleReviewStage, Some("GentleReview && !Input")),
+    ("Navigation", "Stage all changes", "shift-s", crate::features::review::StageAllReviewChanges, Some("GentleReview && !Input")),
+    ("Navigation", "Commit & Push", "shift-p", crate::features::review::CommitAndPushReview, Some("GentleReview && !Input")),
+    ("Navigation", "Open selected file in editor", "o", crate::features::review::OpenReviewFile, Some("GentleReview && !Input")),
+    ("Navigation", "Click hints", "ctrl-f", workspace::ClickHints, None),
     ("Navigation", "Toggle Files sidebar", command("cmd-b", "ctrl-b"), ToggleSidebar, None),
     ("Workspaces & tabs", "Go to tab 1", command("cmd-1", "ctrl-1"), ActivateTab1, None),
     ("Workspaces & tabs", "Go to tab 2", command("cmd-2", "ctrl-2"), ActivateTab2, None),
@@ -749,6 +803,11 @@ crate::app::shortcuts::define_shortcuts! {
     ("Agents", "New session (new tab)", command("cmd-n", "ctrl-n"), NewTab, Some(session::CONTEXT)),
     ("Navigation", "Command palette", command("cmd-k", "ctrl-k"), workspace::OpenPalette, None),
     ("Navigation", "Open folder", command("cmd-o", "ctrl-o"), workspace::OpenExplorer, None),
+    // In the Command center only. The second spelling reaches its fields too:
+    // a binding with no context, as Open folder's, wins over one that names
+    // an element around the focused one.
+    ("Navigation", "Toggle Command center output", "ctrl-o", workspace::ToggleCommandOutput, Some("GentleCommandCenter || GentleCommandOutput")),
+    ("Navigation", "", "ctrl-o", workspace::ToggleCommandOutput, Some("GentleCommandCenter || GentleCommandOutput > !Terminal")),
     ("Navigation", "Switch workspace", command("ctrl-cmd-k", "ctrl-alt-k"), workspace::OpenWorkspaces, None),
     ("Navigation", "Sessions", command("cmd-shift-o", "ctrl-shift-o"), workspace::OpenSessions, None),
     ("Navigation", "Configuration", command("cmd-,", "ctrl-,"), workspace::OpenSettings, None),
@@ -855,6 +914,70 @@ mod tests {
                 assert_eq!(row.keys.iter().map(|k| k.keys.as_str()).collect::<Vec<_>>(), [keys]);
             }
         });
+    }
+
+    /// Ctrl+O reads the output in the Command center, its fields included, also
+    /// with Open folder's Ctrl+O unbound everywhere. What the file says of it
+    /// there, or another action on those keys, wins.
+    #[gpui::test]
+    fn the_output_keeps_its_keys_when_open_folder_loses_them(cx: &mut TestAppContext) {
+        use gpui::{KeyContext, Keystroke};
+
+        const OUTPUT: &str = "gentle::ToggleCommandOutput";
+        cx.update(gpui_kit::init);
+        let freed = r#"{"keys":"ctrl-o","action":null}"#;
+        let own =
+            |context: &str| format!(r#"{{"keys":"ctrl-o","action":null,"context":"{context}"}}"#);
+        let here = "GentleCommandCenter || GentleCommandOutput";
+        let unbound = [own(here), own(&format!("{here} > !Terminal"))].join(",");
+        for (bindings, expected) in [
+            (String::new(), Some(OUTPUT)),
+            (freed.to_string(), Some(OUTPUT)),
+            (format!("{freed},{unbound}"), None),
+            (
+                r#"{"keys":"ctrl-o","action":"gentle::NewTab"}"#.to_string(),
+                Some("gentle::NewTab"),
+            ),
+        ] {
+            let file = format!(r#"{{"bindings":[{bindings}]}}"#);
+            cx.update(|cx| bind_keys_from(keymap::parse(&file), cx));
+            for contexts in [
+                &["GentleWorkspace", "GentleCommandCenter GentleScroll"][..],
+                &[
+                    "GentleWorkspace",
+                    "GentleCommandCenter GentleScroll",
+                    "Input",
+                ],
+                &["GentleCommandOutput GentleScroll"],
+                &["GentleCommandOutput GentleScroll", "TextView"],
+            ] {
+                let contexts: Vec<_> = contexts
+                    .iter()
+                    .map(|context| KeyContext::parse(context).unwrap())
+                    .collect();
+                let input = [Keystroke::parse("ctrl-o").unwrap()];
+                let found = cx.update(|cx| {
+                    let keymap = cx.key_bindings();
+                    let (found, _) = keymap.borrow().bindings_for_input(&input, &contexts);
+                    found.first().map(|b| b.action().name().to_string())
+                });
+                assert_eq!(found.as_deref(), expected, "{bindings} in {contexts:?}");
+            }
+        }
+        // Elsewhere, unbound, they do nothing.
+        let file = format!(r#"{{"bindings":[{freed}]}}"#);
+        cx.update(|cx| bind_keys_from(keymap::parse(&file), cx));
+        let found = cx.update(|cx| {
+            let keymap = cx.key_bindings();
+            let input = [Keystroke::parse("ctrl-o").unwrap()];
+            let contexts = [KeyContext::parse("GentleWorkspace").unwrap()];
+            keymap
+                .borrow()
+                .bindings_for_input(&input, &contexts)
+                .0
+                .len()
+        });
+        assert_eq!(found, 0);
     }
 
     fn count(cx: &mut TestAppContext) -> usize {

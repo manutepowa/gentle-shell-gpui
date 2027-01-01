@@ -19,7 +19,7 @@ use pi_rpc::desktop_rpc::{
 };
 use serde_json::Value;
 
-use super::layout::{Tone, note, or_dash, row, section, setting, switch};
+use super::layout::{Tone, note, or_dash, row, section, setting, switch_control};
 use super::snapshot::Snapshot;
 use super::{SettingsEvent, SettingsView};
 use crate::features::session::{ReadFailure, ReadOutcome, ReadRequest, ReadSupport, ReadTicket};
@@ -540,8 +540,9 @@ impl SettingsView {
                         .child(
                             div()
                                 .debug_selector(|| "background-subagents-switch".into())
+                                .when(!confirming, |d| d.child(crate::shared::ui::click_target()))
                                 .child(
-                                    switch(
+                                    switch_control(
                                         "background-subagents",
                                         s.background_subagents.on,
                                         cx.listener(|this, on: &bool, _, cx| {

@@ -271,6 +271,7 @@ impl DocsView {
                 .when(ready, |d| {
                     d.cursor_pointer()
                         .hover(|s| s.bg(ui::surface_hover()))
+                        .child(crate::shared::ui::click_target())
                         .on_click(cx.listener(move |this, _, window, cx| this.ask(ask, window, cx)))
                 })
                 .when(!ready, |d| d.opacity(0.6))
@@ -293,6 +294,7 @@ impl DocsView {
                         ui::field()
                             .flex_1()
                             .min_w_0()
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&self.name).appearance(false).small()),
                     )
                     .child(
@@ -438,6 +440,7 @@ impl DocsView {
             .rounded(rems(ui::ISLAND_ROW / 16.))
             .cursor_pointer()
             .hover(|s| s.bg(ui::surface_hover()))
+            .child(crate::shared::ui::click_target())
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(DocsEvent::Open(path.clone()))))
             .child(
                 div()

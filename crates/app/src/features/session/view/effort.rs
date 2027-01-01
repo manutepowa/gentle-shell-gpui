@@ -17,7 +17,7 @@ impl SessionView {
     /// Open the same effort card as the composer's thinking button.
     pub(crate) fn open_effort_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.models.current.as_ref().is_some_and(|m| m.reasoning)
-            || self.models.thinking_levels.is_empty()
+            || self.models.efforts().is_empty()
         {
             self.note(language::text(cx, "session.picker.no_reasoning_levels"), cx);
             return;
@@ -41,7 +41,7 @@ impl SessionView {
         tiny: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let levels = self.models.thinking_levels.clone();
+        let levels = self.models.efforts();
         let current = self.models.thinking.clone();
         let name = effort_name(cx, &current);
         let index = effort_index(&levels, &current);
@@ -65,6 +65,7 @@ impl SessionView {
             .text_color(ui::muted())
             .icon(Icon::new(effort_icon(&current)))
             .tooltip(effort_tip)
+            .child(crate::shared::ui::click_target())
             .when(!tiny, |b| b.label(name.clone()));
         let toggle = weak.clone();
         Popover::new("effort-popover")
@@ -160,8 +161,7 @@ impl SessionView {
         if self.models.thinking == level {
             return;
         }
-        self.live.effort_from =
-            effort_fraction(&self.models.thinking_levels, &self.models.thinking);
+        self.live.effort_from = effort_fraction(&self.models.efforts(), &self.models.thinking);
         self.live.effort_moved_at = Some(Instant::now());
         self.live.effort_moves += 1;
         let previous = std::mem::replace(&mut self.models.thinking, level.clone());
@@ -444,6 +444,7 @@ fn effort_slider(
             .left(rems(left / 16.))
             .w(rems((right - left) / 16.))
             .cursor_pointer()
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 let _ = down.update(cx, |this, cx| this.set_thinking(pick.clone(), cx));
             })
@@ -490,6 +491,7 @@ fn effort_labels(cx: &App, levels: &[String], index: usize, weak: &WeakEntity<Se
                 .cursor_pointer()
                 .text_color(if i == index { ui::petal() } else { ui::faint() })
                 .hover(|s| s.text_color(ui::fg()))
+                .child(crate::shared::ui::click_target())
                 .on_click(move |_, _, cx| {
                     let _ = weak.update(cx, |this, cx| this.set_thinking(pick.clone(), cx));
                 })

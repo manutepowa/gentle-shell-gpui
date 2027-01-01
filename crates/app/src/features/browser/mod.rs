@@ -120,8 +120,12 @@ pub fn sandbox_url(path: &str) -> String {
 /// `window.open`) go: the card loads them itself.
 type Popups = async_channel::Sender<String>;
 
-/// Where Esc a page didn't use goes ([`ESCAPE_SCRIPT`]): its card.
-type Escapes = async_channel::Sender<()>;
+/// Keep page loads separate so a pending update cannot swallow an Escape.
+#[derive(Clone)]
+pub(crate) struct Escapes {
+    escape: async_channel::Sender<()>,
+    loaded: async_channel::Sender<()>,
+}
 
 /// What a page tells its browser card, when the card listens.
 struct Relays {
@@ -198,7 +202,12 @@ fn native_leader_stroke(
 /// the card once the page's own handlers ran, unless one used it:
 /// `preventDefault`, or `stopPropagation` before it reached the window (to
 /// close its own menu, say). Esc ending an IME composition is the IME's.
-const ESCAPE_SCRIPT: &str = r#"addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.isComposing)setTimeout(function(){if(!e.defaultPrevented&&window.ipc)window.ipc.postMessage("gentle:escape")})})"#;
+const ESCAPE_SCRIPT: &str = concat!(
+    "(() => {\n",
+    include_str!("interactive.js"),
+    include_str!("keyboard.js"),
+    "})();"
+);
 
 /// The message [`ESCAPE_SCRIPT`] posts.
 const ESCAPE_MESSAGE: &str = "gentle:escape";
@@ -220,9 +229,12 @@ fn relay<'a>(builder: wry::WebViewBuilder<'a>, relays: Relays) -> wry::WebViewBu
     match relays.escapes {
         Some(escapes) => builder
             .with_initialization_script(ESCAPE_SCRIPT)
+            .with_on_page_load_handler(move |_, _| {
+                let _ = escapes.loaded.try_send(());
+            })
             .with_ipc_handler(move |request| {
                 if request.body() == ESCAPE_MESSAGE {
-                    let _ = escapes.try_send(());
+                    let _ = escapes.escape.try_send(());
                 }
             }),
         None => builder,
@@ -622,6 +634,8 @@ pub struct BrowserPanel {
     focus: FocusHandle,
     /// Esc the page didn't use: restores the card.
     _escapes: Task<()>,
+    _loads: Task<()>,
+    _keymap: Subscription,
     /// Pages the page opens in a new window: they load here.
     _popups: Task<()>,
 }
@@ -681,15 +695,55 @@ impl Focusable for BrowserPanel {
     }
 }
 
+/// A page has no GPUI dispatch tree. Send only complete single strokes
+/// that would run ClickHints with the browser card focused.
+fn page_hint_keys(cx: &App) -> Vec<String> {
+    use crate::features::workspace::ClickHints;
+
+    let contexts = [
+        KeyContext::parse("GentleWorkspace").unwrap(),
+        KeyContext::parse(CONTEXT).unwrap(),
+    ];
+    let bindings = cx.key_bindings();
+    let map = bindings.borrow();
+    map.bindings()
+        .filter(|binding| binding.action().as_any().is::<ClickHints>())
+        .filter_map(|binding| {
+            let [stroke] = binding.keystrokes() else {
+                return None;
+            };
+            let (route, pending) =
+                map.bindings_for_input(std::slice::from_ref(stroke.inner()), &contexts);
+            (!pending && route.first()?.action().as_any().is::<ClickHints>())
+                .then(|| crate::app::stroke_string(stroke.inner()))
+        })
+        .collect()
+}
+
 impl BrowserPanel {
+    fn sync_hint_keys(&self, cx: &App) {
+        let keys = serde_json::json!(page_hint_keys(cx));
+        self.surface.read(cx).evaluate(&format!(
+            "dispatchEvent(new CustomEvent('gentle:hint-keys', {{detail:{keys}}}))"
+        ));
+    }
+
     pub fn new(url: String, label: Option<String>, cx: &mut Context<Self>) -> Self {
-        let (escapes, escaped) = async_channel::bounded(1);
+        let (escape, escaped) = async_channel::bounded(1);
+        let (loaded, loads) = async_channel::bounded(1);
         let (popups, popped) = async_channel::bounded::<String>(8);
         let surface = cx.new(|_| {
             let mut surface = WebSurface::new(url.clone(), None);
             surface.follow_popups(popups);
-            surface.relay_escape(escapes);
+            surface.relay_escape(Escapes { escape, loaded });
             surface
+        });
+        let loads = cx.spawn(async move |this, cx| {
+            while loads.recv().await.is_ok() {
+                if this.update(cx, |this, cx| this.sync_hint_keys(cx)).is_err() {
+                    return;
+                }
+            }
         });
         let escaped = cx.spawn(async move |this, cx| {
             while escaped.recv().await.is_ok() {
@@ -734,6 +788,10 @@ impl BrowserPanel {
             surface,
             focus: cx.focus_handle(),
             _escapes: escaped,
+            _loads: loads,
+            _keymap: cx.observe_global::<crate::app::LoadedKeymap>(|this, cx| {
+                this.sync_hint_keys(cx);
+            }),
             _popups: popped,
         }
     }
@@ -1393,6 +1451,7 @@ impl BrowserPanel {
                             .text_color(ui::faint())
                             .when(editable, |address| {
                                 address
+                                    .child(crate::shared::ui::click_target())
                                     .cursor(CursorStyle::IBeam)
                                     .hover(|s| s.text_color(ui::muted()))
                                     .on_mouse_down(
@@ -1874,6 +1933,24 @@ mod tests {
         design_slug, host_label, pump_interval,
     };
 
+    #[gpui::test]
+    fn click_hints_only_send_the_winning_browser_keys(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            crate::app::bind_keys_from(Default::default(), cx);
+            assert_eq!(super::page_hint_keys(cx), ["ctrl-f"]);
+            let file = r#"{"bindings":[
+                {"keys":"ctrl-f","action":null},
+                {"keys":"ctrl-alt-y","action":"gentle::ClickHints"},
+                {"keys":"ctrl-alt-j","action":"gentle::ClickHints","context":"Terminal"},
+                {"keys":"ctrl-alt-k","action":"gentle::ClickHints"},
+                {"keys":"ctrl-alt-k","action":"gentle::NewTab"}
+            ]}"#;
+            crate::app::bind_keys_from(gentle_core::keymap::parse(file), cx);
+            assert_eq!(super::page_hint_keys(cx), ["ctrl-alt-y"]);
+        });
+    }
+
     /// A page holding the keyboard keeps the pump at a display frame even
     /// though GPUI reports no active window; only an app in the background
     /// (no active window, no focused page) idles.
@@ -2037,6 +2114,55 @@ mod tests {
             .advance_clock(std::time::Duration::from_secs(2));
         cx.run_until_parked();
         assert!(geometry.tooltip.get().is_none(), "dismissal frees the page");
+    }
+
+    /// Issue #632: why a page can't show wraps inside its room instead of
+    /// running past both edges, with a way to open the page elsewhere. A page
+    /// the app scripts (a device's viewer) works nowhere else: only the text.
+    #[gpui::test]
+    fn why_a_page_cant_show_wraps_and_offers_the_browser(cx: &mut TestAppContext) {
+        use gpui_kit::{Modifiers, px, size};
+        cx.update(gpui_kit::init);
+        cx.update(super::external::set_test_window_on_wayland);
+        let url = "http://127.0.0.1:4000/tower";
+        for script in [None, Some("viewer()".to_string())] {
+            let scripted = script.is_some();
+            let (_, cx) = cx.add_window_view(|_, _| super::WebSurface::new(url.into(), script));
+            cx.simulate_resize(size(px(320.), px(400.)));
+            cx.run_until_parked();
+            let text = cx.debug_bounds("page-failure").expect("the text");
+            assert!(text.left() >= px(0.) && text.right() <= px(320.));
+            assert!(text.size.height > px(40.), "several lines: {text:?}");
+            assert!(text.top() >= px(0.) && text.bottom() <= px(400.));
+            let open = cx.debug_bounds("page-failure-open");
+            assert_eq!(open.is_none(), scripted);
+            if let Some(open) = open {
+                cx.simulate_click(open.center(), Modifiers::none());
+                assert_eq!(cx.opened_url().as_deref(), Some(url));
+            }
+        }
+    }
+
+    /// The reason a page can't show follows the interface language, though
+    /// the page failed before it changed.
+    #[gpui::test]
+    fn why_a_page_cant_show_follows_the_language(cx: &mut TestAppContext) {
+        use crate::shared::language;
+        cx.update(gpui_kit::init);
+        cx.update(super::external::set_test_window_on_wayland);
+        let (surface, cx) =
+            cx.add_window_view(|_, _| super::WebSurface::new("http://localhost/".into(), None));
+        cx.run_until_parked();
+        let note = |cx: &mut gpui_kit::VisualTestContext| {
+            surface
+                .read_with(cx, |surface, cx| surface.failure_note(cx))
+                .expect("the page failed")
+        };
+        let english = note(cx);
+        cx.update(|_, cx| language::use_for_test("es", cx));
+        let spanish = cx.update(|_, cx| language::text(cx, "browser.needs_x11"));
+        assert_ne!(english, spanish);
+        assert_eq!(note(cx), spanish);
     }
 
     /// A link the page opens in a new window loads in the card, and the

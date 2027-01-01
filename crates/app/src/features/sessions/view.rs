@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use gentle_core::sessions::{SessionSummary, listed_matches, project_name};
+use gentle_core::backend::Backend;
+use gentle_core::sessions::{SessionSummary, listed_matches, project_name, sort_newest_first};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use pi_rpc::desktop_rpc::{
@@ -11,7 +12,7 @@ use pi_rpc::desktop_rpc::{
     SessionsScope,
 };
 
-use super::discovery::{find_session, list_sessions};
+use super::discovery::{find_session, list_others, list_sessions, others_dir};
 use super::{OpenTab, Pending, RowKey, Scope, SessionsEvent, SessionsView, Source};
 use crate::features::session::{
     READ_DECIDE_WAIT, ReadFailure, ReadOutcome, ReadRequest, ReadSupport, SessionView,
@@ -46,6 +47,14 @@ pub(super) enum Row<'a> {
 }
 
 impl Row<'_> {
+    /// When it was last used, in Unix milliseconds.
+    fn modified(self) -> i64 {
+        match self {
+            Row::File(session) => session.modified_ms,
+            Row::Shell(entry) => entry.modified as i64,
+        }
+    }
+
     /// The session to open, owned (a click handler outlives the list).
     pub(super) fn target(self) -> Target {
         match self {
@@ -179,10 +188,21 @@ impl SessionsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::empty(cwd, current_session_file, session, window, cx);
+        // The workspace focuses the overlay after construction.
+        let filter = this.filter.clone();
+        window.defer(cx, move |window, cx| {
+            filter.update(cx, |input, cx| input.focus(window, cx));
+        });
         this.open_tabs = open_tabs;
         this.source = this.decide(cx);
         this.reload(cx);
         this
+    }
+
+    /// The conversations of the machine browsed that the window's tabs show,
+    /// or are about to, by id.
+    pub fn set_shown(&mut self, ids: Vec<String>) {
+        self.shown = ids;
     }
 
     /// The screen with nothing listed or asked yet.
@@ -199,12 +219,33 @@ impl SessionsView {
             &filter,
             window,
             |this: &mut Self, _, event: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    this.open_first(cx);
+                match event {
+                    InputEvent::Change => this.reset_selection(),
+                    InputEvent::PressEnter { .. } => this.open_selected(cx),
+                    _ => {}
                 }
                 cx.notify();
             },
         )];
+        // Keep typing in the filter; intercept arrows before the text editor.
+        let weak = cx.entity().downgrade();
+        let focus = filter.focus_handle(cx);
+        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if key.modifiers.modified() || !focus.is_focused(window) {
+                return;
+            }
+            match key.key.as_str() {
+                side @ ("up" | "down") => {
+                    let _ = weak.update(cx, |this, cx| this.move_selection(side == "down", cx));
+                }
+                "escape" => {
+                    let _ = weak.update(cx, |_, cx| cx.emit(SessionsEvent::Close));
+                }
+                _ => return,
+            }
+            cx.stop_propagation();
+        }));
         if let Some(session) = &session {
             subscriptions.push(cx.observe(session, |this, _, cx| this.session_changed(cx)));
         }
@@ -226,9 +267,13 @@ impl SessionsView {
             error: None,
             loading: false,
             filter,
+            cursor: 0,
+            scroll: ScrollHandle::default(),
             open_tabs: Vec::new(),
+            shown: Vec::new(),
             renaming: None,
             _load: Task::ready(()),
+            _others: Task::ready(()),
             _manage: Task::ready(()),
             _subscriptions: subscriptions,
         }
@@ -239,8 +284,12 @@ impl SessionsView {
             return Source::Files;
         };
         let session = session.read(cx);
+        // Another agent's would only list its own, which the files have too,
+        // with everyone's.
+        let lists_all = session.agent().is_none();
+        let own_cwd = lists_all.then(|| session.cwd().as_path());
         choose_source(
-            Some(session.cwd().as_path()),
+            own_cwd,
             &self.cwd,
             [DesktopMethod::ListSessions, DesktopMethod::SwitchSession]
                 .map(|method| session.read_support(method)),
@@ -249,6 +298,7 @@ impl SessionsView {
     }
 
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.reset_selection();
         self.error = None;
         if self.source == Source::Unserved {
             // The tab may be back, or its Shell updated, since it said no.
@@ -257,7 +307,10 @@ impl SessionsView {
         match self.source {
             Source::Files => self.reload_files(cx),
             Source::Unserved => self.use_files(None, cx),
-            Source::Shell => self.list_page(false, cx),
+            Source::Shell => {
+                self.reload_others(cx);
+                self.list_page(false, cx)
+            }
             Source::Undecided => {
                 self.loading = true;
                 self._load = cx.spawn(async move |this, cx| {
@@ -349,7 +402,9 @@ impl SessionsView {
             let (sessions, current_rows) = cx
                 .background_executor()
                 .spawn(async move {
-                    let sessions = list_sessions(&agent, &cwd, scope);
+                    let mut sessions = list_sessions(&agent, &cwd, scope);
+                    sessions.extend(list_others(others_dir().as_deref(), &cwd, scope));
+                    sort_newest_first(&mut sessions);
                     let current_rows = current_rows(current.as_deref(), &sessions);
                     (sessions, current_rows)
                 })
@@ -362,6 +417,28 @@ impl SessionsView {
             });
         });
         cx.notify();
+    }
+
+    /// Beside Gentle Shell's own list, which has only its own: the
+    /// conversations of the other agents on this computer.
+    fn reload_others(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let (cwd, scope) = (self.cwd.clone(), self.scope);
+        self._others = cx.spawn(async move |this, cx| {
+            let sessions = cx
+                .background_executor()
+                .spawn(async move { list_others(others_dir().as_deref(), &cwd, scope) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                // The files have them all by themselves.
+                if this.source == Source::Shell {
+                    this.sessions = sessions;
+                    cx.notify();
+                }
+            });
+        });
     }
 
     /// Ask Gentle Shell for the first page of the scope, or (`more`) the page
@@ -479,7 +556,7 @@ impl SessionsView {
     /// How many sessions are listed (loaded pages, for Gentle Shell).
     pub(super) fn count(&self) -> usize {
         match self.source {
-            Source::Shell => self.entries.len(),
+            Source::Shell => self.entries.len() + self.sessions.len(),
             Source::Undecided | Source::Files | Source::Unserved => self.sessions.len(),
         }
     }
@@ -492,12 +569,21 @@ impl SessionsView {
     pub(super) fn visible(&self, cx: &App) -> Vec<Row<'_>> {
         let query = self.filter.read(cx).value().trim().to_lowercase();
         match self.source {
-            Source::Shell => self
-                .entries
-                .iter()
-                .filter(|e| listed_matches(&query, e.name.as_deref(), &e.first_message, &e.project))
-                .map(Row::Shell)
-                .collect(),
+            Source::Shell => {
+                let entries = self.entries.iter().filter(|e| {
+                    listed_matches(&query, e.name.as_deref(), &e.first_message, &e.project)
+                });
+                let others = self.sessions.iter().filter(|s| s.matches(&query));
+                let mut rows: Vec<_> = entries
+                    .map(Row::Shell)
+                    .chain(others.map(Row::File))
+                    .collect();
+                // Stable: Gentle Shell's own keep its order.
+                if !self.sessions.is_empty() {
+                    rows.sort_by_key(|row| std::cmp::Reverse(row.modified()));
+                }
+                rows
+            }
             Source::Undecided | Source::Files | Source::Unserved => self
                 .sessions
                 .iter()
@@ -507,9 +593,32 @@ impl SessionsView {
         }
     }
 
-    /// What Enter in the filter does: open the first visible match.
-    pub(super) fn open_first(&mut self, cx: &mut Context<Self>) {
-        if let Some(target) = self.visible(cx).first().map(|row| row.target()) {
+    fn reset_selection(&mut self) {
+        self.cursor = 0;
+        self.scroll.scroll_to_item(0);
+    }
+
+    pub(super) fn selection(&self, matches: usize) -> usize {
+        if self.cursor < matches {
+            self.cursor
+        } else {
+            0
+        }
+    }
+
+    fn move_selection(&mut self, down: bool, cx: &mut Context<Self>) {
+        let len = self.visible(cx).len().min(super::MAX_ROWS);
+        if len > 0 {
+            self.cursor = gentle_core::list_nav::cycle(self.selection(len), len, down);
+            // The section heading is the first child of the scroller.
+            self.scroll.scroll_to_item(self.cursor + 1);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn open_selected(&mut self, cx: &mut Context<Self>) {
+        let rows = self.visible(cx);
+        if let Some(target) = rows.get(self.selection(rows.len())).map(|row| row.target()) {
             self.open_target(&target, cx);
         }
     }
@@ -543,7 +652,8 @@ impl SessionsView {
     }
 
     /// Open a session Gentle Shell listed: `switch_session` by id in the
-    /// agent tab, or a new tab when it is another project's.
+    /// agent tab while it is blank, or another tab when it isn't, when one
+    /// shows that session already, or when it is another project's.
     pub(super) fn open_entry(&mut self, entry: &SessionEntry, cx: &mut Context<Self>) {
         if entry.current {
             cx.emit(SessionsEvent::Close);
@@ -559,6 +669,9 @@ impl SessionsView {
         ) else {
             return self.open_from_file(entry.clone(), cx);
         };
+        if !session.read(cx).is_blank() || self.shown.contains(&entry.id) {
+            return self.open_apart(entry, scope, cx);
+        }
         let request = ReadRequest::SwitchSession {
             id: entry.id.clone(),
             scope,
@@ -580,6 +693,45 @@ impl SessionsView {
             Err(_) => self.open_from_file(entry.clone(), cx),
         }
         cx.notify();
+    }
+
+    /// Open `entry`, one of the browsed folder's that the Shell finds in
+    /// `scope`, leaving the agent tab as it is. In a new tab, from its file
+    /// when this computer has it: an agent launched on it keeps the saved
+    /// permission mode, which one that switches to it doesn't.
+    fn open_apart(
+        &mut self,
+        entry: &SessionEntry,
+        scope: Option<SessionsScope>,
+        cx: &mut Context<Self>,
+    ) {
+        let (id, cwd) = (entry.id.clone(), self.cwd.clone());
+        if self.machine.is_some() || self.shown.contains(&id) {
+            cx.emit(SessionsEvent::OpenById { id, scope, cwd });
+            return;
+        }
+        let agent = pi_rpc::resolve_homes().agent;
+        self._load = cx.spawn(async move |this, cx| {
+            let (id, cwd, found) = cx
+                .background_executor()
+                .spawn(async move {
+                    let here = crate::features::backend::for_tab(&cwd) == Backend::Local;
+                    let found = here.then(|| find_session(&agent, &id)).flatten();
+                    (id, cwd, found)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| match found {
+                Some(mut session) => {
+                    // The Shell listed it for this folder, however its file
+                    // spells it.
+                    if scope.is_none() {
+                        session.cwd = cwd;
+                    }
+                    this.open(&session, cx);
+                }
+                None => cx.emit(SessionsEvent::OpenById { id, scope, cwd }),
+            });
+        });
     }
 
     /// Whether this is another machine's tab, where a session that doesn't

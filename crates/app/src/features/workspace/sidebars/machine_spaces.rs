@@ -514,10 +514,17 @@ impl Workspace {
     }
 
     /// Follow Remote access: machines removed from the list, to forget their
-    /// workspaces, and the agents the servers list as failed.
+    /// workspaces, one found to be this computer, and the agents the servers list as failed.
     pub(in super::super) fn follow_machines(cx: &mut Context<Self>) -> Subscription {
         cx.observe_global::<remote::Remote>(|this, cx| {
             this.forget_removed_machine_spaces(cx);
+            // Found to be this computer, it isn't there to be selected.
+            if (this.selected_machine.as_deref())
+                .is_some_and(|machine| remote::is_this_computer(machine, cx))
+            {
+                this.selected_machine = None;
+                cx.notify();
+            }
             this.sync_marks(cx);
         })
     }
@@ -992,7 +999,10 @@ impl Workspace {
             })
             .when(!renaming, |d| {
                 let (machine, root) = (machine.clone(), root.clone());
-                d.on_click(cx.listener(move |this, _, _, cx| {
+                d.when(!self.searching(cx), |d| {
+                    d.child(crate::shared::ui::click_target())
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
                     // A search shows it open whatever its fold, kept for after.
                     if !this.searching(cx) {
                         this.toggle_machine_space(&machine, &root, cx)
@@ -1077,6 +1087,7 @@ impl Workspace {
                         })
                         // As a local workspace's +: the menu opens on the
                         // mouse down; a screen reader's click presses it.
+                        .child(crate::shared::ui::click_target())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1446,6 +1457,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_action(cx.listener(Self::cancel_machine_space_rename))
+            .child(crate::shared::ui::click_target())
             .child(Input::new(&rename.input).appearance(false).xsmall())
             .into_any_element()
     }
@@ -2177,6 +2189,28 @@ mod tests {
         draw(cx);
         cx.simulate_keystrokes(keys);
         draw(cx);
+    }
+
+    /// Issue #1235: a right click on a machine opens it in Remote access
+    /// alone, without the sidebar's empty-area menu over it.
+    #[gpui_kit::test]
+    fn a_right_click_on_a_machine_opens_no_menu(cx: &mut TestAppContext) {
+        let (workspace, mut cx, _saved, _scratch, _received) = served(cx, "machine-right", vec![]);
+        draw(&mut cx);
+        let row = cx.debug_bounds("sidebar-machine-0").unwrap().center();
+        cx.simulate_mouse_down(
+            row,
+            gpui_kit::MouseButton::Right,
+            gpui_kit::Modifiers::none(),
+        );
+        draw(&mut cx);
+        workspace.read_with(&cx, |ws, _| {
+            assert!(matches!(
+                ws.overlay,
+                Some((super::super::super::Overlay::Settings(_), _))
+            ));
+            assert!(!ws.popups_open(), "a menu opened over Remote access");
+        });
     }
 
     /// A machine workspace's right-click menu is a local workspace's, with

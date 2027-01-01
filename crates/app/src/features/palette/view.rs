@@ -57,6 +57,7 @@ impl PaletteView {
                             .text_color(ui::muted())
                             .hover(|s| s.bg(ui::surface_hover()).text_color(ui::fg()))
                     })
+                    .child(crate::shared::ui::click_target())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_category(category, window, cx)
                     }))
@@ -72,17 +73,18 @@ impl PaletteView {
         let renaming = self
             .renaming
             .as_ref()
-            .filter(|(index, _)| Some(*index) == row.workspace)
-            .map(|(_, state)| state.clone());
-        let activity = row
+            .filter(|renaming| Some(renaming.id) == row.workspace)
+            .map(|renaming| renaming.input.clone());
+        let workspace = row
             .workspace
-            .and_then(|index| self.workspaces.iter().find(|w| w.index == index))
-            .and_then(|w| {
-                let badge = activity_badge(w.activity, cx)?;
-                Some(badge.debug_selector(|| format!("palette-activity-{}", w.index)))
-            });
+            .and_then(|id| self.workspaces.iter().find(|w| w.id == id));
+        let activity = workspace.and_then(|w| {
+            let badge = activity_badge(w.activity, cx)?;
+            Some(badge.debug_selector(|| format!("palette-activity-{}", w.index)))
+        });
         h_flex()
             .id(("palette-row", i))
+            .debug_selector(move || format!("palette-row-{i}"))
             .role(Role::ListBoxOption)
             .aria_label(row.title.clone())
             .aria_selected(selected)
@@ -98,6 +100,9 @@ impl PaletteView {
             .when(selected, |d| d.bg(ui::raised()))
             .when(!selected && !pending, |d| {
                 d.hover(|s| s.bg(ui::surface_hover()))
+            })
+            .when(!pending && self.renaming.is_none(), |d| {
+                d.child(crate::shared::ui::click_target())
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.renaming.is_none() {
@@ -141,10 +146,16 @@ impl PaletteView {
                     ui::field()
                         .h(rems(30. / 16.))
                         .w(rems(280. / 16.))
-                        .child(div().flex_1().child(Input::new(&state).appearance(false)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(crate::shared::ui::click_target())
+                                .child(Input::new(&state).appearance(false)),
+                        )
                         .child(
                             ui::key_button("palette-rename-enter", "↵")
                                 .aria_label(language::text(cx, "palette.row.rename"))
+                                .debug_selector(|| "palette-rename-enter".into())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.press_enter(window, cx);
@@ -202,7 +213,8 @@ impl PaletteView {
                         ),
                 ),
             })
-            .when_some(row.workspace, |d, index| {
+            .when_some(workspace, |d, workspace| {
+                let (id, index) = (workspace.id, workspace.index);
                 let deletable = self.workspaces.len() > 1;
                 d.child(
                     h_flex()
@@ -216,10 +228,11 @@ impl PaletteView {
                                 .ghost()
                                 .xsmall()
                                 .icon(Icon::new(IconName::Pencil))
+                                .debug_selector(move || format!("palette-rename-{i}"))
                                 .tooltip(language::text(cx, "palette.row.rename"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
-                                    this.start_rename(index, window, cx);
+                                    this.start_rename(id, window, cx);
                                 })),
                         )
                         .when(deletable, |d| {
@@ -425,6 +438,7 @@ impl Render for PaletteView {
                         div()
                             .flex_1()
                             .text_size(rems(1.))
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&self.query).appearance(false)),
                     )
                     .child(
@@ -447,6 +461,7 @@ impl Render for PaletteView {
                     .flex()
                     .flex_col()
                     .child(list)
+                    .child(ui::focus_target(self.query.focus_handle(cx)))
                     .vertical_scrollbar(&self.scroll),
             )
             .child(

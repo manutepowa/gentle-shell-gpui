@@ -127,16 +127,16 @@ impl Workspace {
     }
 
     /// The folder and the conversation file of session `at`, as this
-    /// computer's server lists it; none for another machine's.
+    /// computer's server lists it, by whichever address; none for another
+    /// machine's.
     pub(super) fn listed_place(
         &self,
         at: &crate::features::remote::SessionRef,
         cx: &App,
     ) -> (Option<String>, Option<String>) {
-        let here = at.machine == gentle_core::remote_machines::THIS_MACHINE;
+        let here = crate::features::remote::is_this_computer(&at.machine, cx);
         let listed = here.then(|| {
-            let mut machines = crate::features::remote::get(cx)?.machines().iter();
-            let machine = machines.find(|m| m.saved.is_this_machine())?;
+            let machine = all_sessions::lists(&at.machine, cx)?;
             let listed = machine.sessions.iter().find(|s| s.id == at.session)?;
             Some((listed.cwd.clone(), listed.session_file.clone()))
         });
@@ -931,6 +931,7 @@ impl Workspace {
             Some((Overlay::Welcome(view), _)) => view.read(cx).usable(cx),
             _ => false,
         };
+        self.recheck_welcome(cx);
         self.overlay = None;
         self.no_folder_chosen(cx);
         if retry {
@@ -1284,6 +1285,7 @@ mod tests {
             session: None,
             title: None,
             served: None,
+            agent: None,
         };
         let space = Space::new("A".into(), std::env::temp_dir());
         let (workspace, mut cx) = drawn_workspaces(cx, vec![space], 0, 1000., 1.);
@@ -1303,6 +1305,68 @@ mod tests {
         draw(&mut cx);
         assert_eq!(escape_marks(&workspace, &mut cx), (false, false));
         (workspace, cx)
+    }
+
+    #[gpui_kit::test]
+    fn click_hints_follow_keymap_reload(cx: &mut TestAppContext) {
+        let (workspace, mut cx) = agent_workspace(cx);
+        for (file, key, visible) in [
+            ("{}", "ctrl-f", true),
+            (
+                r#"{"bindings":[{"keys":"ctrl-f","action":null}]}"#,
+                "ctrl-f",
+                false,
+            ),
+            (
+                r#"{"bindings":[{"keys":"ctrl-alt-y","action":"gentle::ClickHints"}]}"#,
+                "ctrl-alt-y",
+                true,
+            ),
+        ] {
+            cx.update(|_, cx| {
+                let messages = crate::app::bind_keys_from(gentle_core::keymap::parse(file), cx);
+                assert!(messages.is_empty(), "{messages:?}");
+            });
+            cx.simulate_keystrokes(key);
+            draw(&mut cx);
+            cx.update(|_, cx| {
+                assert_eq!(
+                    workspace.read(cx).click_hints.overlay().is_some(),
+                    visible,
+                    "{file}"
+                );
+            });
+            if visible {
+                cx.simulate_keystrokes("escape");
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn click_hints_escape_keeps_model_picker_focused(cx: &mut TestAppContext) {
+        let (workspace, mut cx) = agent_workspace(cx);
+        cx.update(|window, cx| {
+            crate::app::bind_keys_from(Default::default(), cx);
+            let session = workspace.read(cx).active_session().unwrap();
+            session.update(cx, |view, cx| view.set_model_picker(true, window, cx));
+        });
+        draw(&mut cx);
+        let search = cx.update(|window, cx| window.focused(cx).unwrap());
+        cx.simulate_keystrokes("ctrl-f");
+        draw(&mut cx);
+        cx.update(|_, cx| assert!(workspace.read(cx).click_hints.overlay().is_some()));
+        cx.simulate_keystrokes("escape");
+        draw(&mut cx);
+        cx.update(|window, cx| {
+            assert!(workspace.read(cx).click_hints.overlay().is_none());
+            assert!(search.is_focused(window));
+        });
+        assert_eq!(escape_marks(&workspace, &mut cx), (false, false));
+
+        cx.simulate_keystrokes("escape");
+        draw(&mut cx);
+        cx.update(|window, _| assert!(!search.is_focused(window)));
+        assert_eq!(escape_marks(&workspace, &mut cx), (false, true));
     }
 
     /// The agent's Esc marks: (held, closed something over it).

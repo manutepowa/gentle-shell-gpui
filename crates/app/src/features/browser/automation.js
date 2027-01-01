@@ -31,34 +31,6 @@
 		return box.width > 0 && box.height > 0;
 	}
 
-	const INPUT_ROLES = {
-		button: "button", submit: "button", reset: "button", image: "button",
-		checkbox: "checkbox", radio: "radio", range: "slider", search: "searchbox",
-	};
-	function role(el) {
-		const explicit = el.getAttribute("role");
-		if (explicit) return explicit.split(" ")[0];
-		const tag = el.tagName.toLowerCase();
-		switch (tag) {
-			case "a": return el.hasAttribute("href") ? "link" : null;
-			case "button": case "summary": return "button";
-			case "input": return INPUT_ROLES[(el.type || "text").toLowerCase()] || "textbox";
-			case "textarea": return "textbox";
-			case "select": return el.multiple ? "listbox" : "combobox";
-			case "option": return "option";
-			case "img": return "img";
-			case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": return "heading";
-			case "nav": return "navigation";
-			case "main": return "main";
-			case "dialog": return "dialog";
-			case "form": return "form";
-			case "table": return "table";
-			case "li": return "listitem";
-		}
-		if (el.isContentEditable && el.getAttribute("contenteditable") !== null) return "textbox";
-		return null;
-	}
-
 	const clip = (text, max) => {
 		const t = (text || "").replace(/\s+/g, " ").trim();
 		return t.length > max ? t.slice(0, max - 1) + "…" : t;
@@ -86,18 +58,7 @@
 		return clip(el.innerText || el.textContent, 80);
 	}
 
-	const INTERACTIVE = new Set([
-		"button", "link", "textbox", "checkbox", "radio", "combobox", "listbox", "option", "menuitem",
-		"menuitemcheckbox", "menuitemradio", "tab", "switch", "slider", "searchbox", "spinbutton", "treeitem",
-	]);
 	const LANDMARK = new Set(["heading", "img", "dialog", "navigation", "main", "form", "table"]);
-
-	function interactive(el, r) {
-		if (r && INTERACTIVE.has(r)) return true;
-		if (el.hasAttribute("onclick")) return true;
-		const tab = el.getAttribute("tabindex");
-		return tab !== null && Number(tab) >= 0;
-	}
 
 	function state(el) {
 		const parts = [];
@@ -298,7 +259,7 @@
 		}
 	}
 
-	async function act(action, target, text, dy) {
+	async function act(start, action, target, text, dy) {
 		const el = target ? find(target) : null;
 		// A link, a form or a script may start a navigation: then the answer
 		// is the next page (the app sees this one go), not this one. A form
@@ -321,6 +282,10 @@
 		nav?.addEventListener("navigatesuccess", stay);
 		nav?.addEventListener("navigateerror", stay);
 		try {
+			if (el && action !== "scroll") el.scrollIntoView({ block: "center", inline: "center" });
+			start.hotspot = hotspot(el, action);
+			// Return the measurement to the host before dispatch can replace the document.
+			await Promise.resolve();
 			return await perform(el, action, text, dy, () => leaving);
 		} finally {
 			removeEventListener("beforeunload", leave);
@@ -331,8 +296,29 @@
 		}
 	}
 
+	// Measure before dispatch: the action itself may remove or move the target.
+	function hotspot(el, action) {
+		try {
+			if (action === "scroll") {
+				if (!el) return [innerWidth / 2, innerHeight / 2, innerWidth, innerHeight];
+				const box = el.getBoundingClientRect();
+				const left = Math.max(0, box.left), right = Math.min(innerWidth, box.right);
+				const top = Math.max(0, box.top), bottom = Math.min(innerHeight, box.bottom);
+				if (left >= right || top >= bottom) return;
+				return [(left + right) / 2, (top + bottom) / 2, innerWidth, innerHeight];
+			}
+			if (!el) {
+				el = document.activeElement;
+				if (!el || el === document.body || el === document.documentElement) return;
+			}
+			const { clientX, clientY } = center(el);
+			return [clientX, clientY, innerWidth, innerHeight];
+		} catch {
+			// Optional feedback must never prevent an input.
+		}
+	}
+
 	async function perform(el, action, text, dy, leaving) {
-		if (el && action !== "scroll") el.scrollIntoView({ block: "center", inline: "center" });
 		switch (action) {
 			case "click":
 				mouse(el, "pointerover");
@@ -471,7 +457,6 @@
 
 	const fns = {
 		snapshot,
-		act,
 		wait,
 		pick,
 		state: () => ({ url: location.href, title: document.title, loading: document.readyState !== "complete" }),
@@ -489,6 +474,11 @@
 
 	window.__gentleBrowser = {
 		run(id, fn, args) {
+			if (fn === "act") {
+				const start = { started: id };
+				settle(id, act(start, ...args));
+				return JSON.stringify(start);
+			}
 			settle(id, Promise.resolve().then(() => fns[fn](...args)));
 			return "started";
 		},

@@ -603,6 +603,7 @@ impl PanelView {
                             .h(rems(30. / 16.))
                             .bg(ui::popover_bg())
                             .border_color(ui::accent().opacity(0.6))
+                            .child(crate::shared::ui::click_target())
                             .child(Input::new(&edit.input).appearance(false).small()),
                     ),
             );
@@ -732,6 +733,7 @@ impl PanelView {
             .shadow_sm()
             .overflow_hidden()
             .cursor(CursorStyle::PointingHand)
+            .child(crate::shared::ui::click_target())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -1008,6 +1010,7 @@ pub(super) fn pills(
                 .text_color(if on { ui::accent() } else { ui::muted() })
                 .hover(|d| d.text_color(ui::fg()))
                 .child(choice)
+                .child(crate::shared::ui::click_target())
                 .on_click(cx.listener(move |this, _, _, cx| pick(this, choice, cx)))
                 .role(Role::ListBoxOption)
                 .aria_label(choice)

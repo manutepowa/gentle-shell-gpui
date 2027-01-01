@@ -207,7 +207,7 @@ fn token_ring(mut segments: [(u64, Hsla); 4], cx: &App) -> Div {
         .child(ring)
         .child(
             div()
-                .text_size(rems(16. / 16.))
+                .text_size(rems(1.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(ui::fg())
                 .child(gentle_core::transcript::format_tokens(total)),
@@ -985,7 +985,7 @@ impl SessionView {
         };
         let clock = div()
             .relative()
-            .size(rems(16. / 16.))
+            .size(rems(1.))
             .rounded_full()
             .border_1()
             .border_color(ui::muted())

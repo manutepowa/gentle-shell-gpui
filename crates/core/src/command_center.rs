@@ -21,11 +21,16 @@ pub fn own_words(options: &[String]) -> Option<&str> {
     options.find(|option| OWN_WORDS.contains(option))
 }
 
-/// The context panel's width beside the map, in px at 100 %.
+/// The context panel's minimum width beside the map, in px at 100 %.
 pub const PANEL_WIDTH: f32 = 400.;
 
 /// The least width that leaves the map a box with its cards.
 const MAP_MIN_WIDTH: f32 = 480.;
+
+/// Split the usable row evenly, keeping the original panel width when space is tight.
+pub fn context_panel_width(usable: f32) -> f32 {
+    (usable / 2.).min(usable - MAP_MIN_WIDTH).max(PANEL_WIDTH)
+}
 
 /// Whether the context panel fits beside the map in a screen `width` px wide
 /// at 100 %; else they share one column.

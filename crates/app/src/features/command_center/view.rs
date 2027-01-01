@@ -5,8 +5,8 @@
 use std::rc::Rc;
 
 use gentle_core::command_center::{
-    OWN_WORDS, PANEL_WIDTH, SessionEntry, SessionState, Site, Subagents, one_line, panel_beside,
-    subagents_listed, totals, waited, without_marks,
+    OWN_WORDS, SessionEntry, SessionState, Site, Subagents, context_panel_width, one_line,
+    panel_beside, subagents_listed, totals, waited, without_marks,
 };
 use gentle_core::resources::Kind;
 use gentle_core::tools::TodoTask;
@@ -300,10 +300,11 @@ impl Render for CommandCenter {
         let latest = self.render_latest(cx);
         if beside {
             self.map_at.set(None);
-            let width = available.width - PANEL_WIDTH - 3. * GAP;
-            let map = self.render_map(width, None, window, cx);
+            let usable = available.width - 3. * GAP;
+            let panel_width = context_panel_width(usable);
+            let map = self.render_map(usable - panel_width, None, window, cx);
             // The map says first what is told now.
-            let panel = panel.children(self.render_noted(window, cx));
+            let panel = panel.children(self.render_noted(panel_width, window, cx));
             return screen
                 .gap_4()
                 .p_4()
@@ -319,7 +320,7 @@ impl Render for CommandCenter {
                             div()
                                 .relative()
                                 .flex_none()
-                                .w(rems(PANEL_WIDTH / 16.))
+                                .w(rems(panel_width / 16.))
                                 .min_h_0()
                                 .child(
                                     div()

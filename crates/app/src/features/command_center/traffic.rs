@@ -13,9 +13,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gentle_core::command_center::{
-    At, End, LETTER_MOST, Letter, Light, Message, Note, PANEL_WIDTH, Party, Place, Said,
-    SessionEntry, Site, Spot, TRAVEL, arc_between, curve_between, curve_to_box, enters, in_sight,
-    length, one_line, seen_at, shares, stretch, way_from_you, way_to_subagent,
+    At, End, LETTER_MOST, Letter, Light, Message, Note, Party, Place, Said, SessionEntry, Site,
+    Spot, TRAVEL, arc_between, curve_between, curve_to_box, enters, in_sight, length, one_line,
+    seen_at, shares, stretch, way_from_you, way_to_subagent,
 };
 use gentle_core::intercom::plain_machine;
 use gpui_kit::component::{h_flex, v_flex};
@@ -768,13 +768,18 @@ impl CommandCenter {
     /// What each message says, under all the panel has: the newest on top, as
     /// many as fit. None moves what is over them. A screen reader and the
     /// keyboard have the last message under the map instead.
-    pub(super) fn render_noted(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn render_noted(
+        &self,
+        panel_width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         if !self.notes_beside() {
             return None;
         }
         let (now, calm) = (self.now(cx), cx.reduce_motion());
         // Inside the panel's line, 1 px on each side.
-        let wide = PANEL_WIDTH - 2. - PANEL_PAD - PANEL_RIGHT - 2. * NOTED_PAD.0;
+        let wide = panel_width - 2. - PANEL_PAD - PANEL_RIGHT - 2. * NOTED_PAD.0;
         let there = self.traffic.listed().into_iter().filter_map(|note| {
             let (came, went) = match calm {
                 true => (1., 0.),

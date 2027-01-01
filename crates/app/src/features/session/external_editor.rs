@@ -200,7 +200,7 @@ impl SessionView {
         if text == original {
             return;
         }
-        if self.composer.read(cx).value().to_string() != original {
+        if self.composer.read(cx).value() != original {
             self.warn(
                 language::text(cx, "session.editor.draft_changed"),
                 window,

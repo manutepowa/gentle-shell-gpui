@@ -106,13 +106,6 @@ pub(super) fn on_link_click(
         } else if event.standard_click() || event.is_middle_click() {
             let web = gentle_core::web_browsers::is_web_url(url);
             let outside = !web || external::agent_pages(cx).outside();
-            // The workspace also opens revealed pages externally on Wayland.
-            if crate::features::click_hints::is_hint_click(window)
-                && (outside || external::window_on_wayland(cx))
-                && let Some(view) = view.upgrade()
-            {
-                window.focus(&view.read(cx).keyboard_target(cx), cx);
-            }
             if !web {
                 cx.open_url(url);
             } else if outside {
@@ -120,6 +113,18 @@ pub(super) fn on_link_click(
             } else {
                 let url = url.to_string();
                 let _ = view.update(cx, |_, cx| cx.emit(SessionEvent::OpenWeb(url)));
+            }
+            // External links consume the transcript's mouse-up. Restore focus
+            // after the hint finishes dispatching, including on Wayland.
+            if crate::features::click_hints::is_hint_click(window)
+                && (outside || external::window_on_wayland(cx))
+            {
+                let view = view.clone();
+                window.defer(cx, move |window, cx| {
+                    if let Some(view) = view.upgrade() {
+                        window.focus(&view.read(cx).keyboard_target(cx), cx);
+                    }
+                });
             }
         }
     }

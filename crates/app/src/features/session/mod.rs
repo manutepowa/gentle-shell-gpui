@@ -27,6 +27,7 @@ pub mod chat_width;
 pub(crate) mod command_center;
 mod events;
 mod external_editor;
+pub(crate) use external_editor::ExternalEditor;
 mod fork;
 mod held;
 mod history;

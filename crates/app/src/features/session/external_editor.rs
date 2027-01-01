@@ -10,8 +10,8 @@ use super::{CopyLastAnswer, EditPrompt, OpenLastAnswer, SessionView};
 use crate::features::terminal::{TerminalEvent, TerminalView};
 use crate::shared::language;
 
-pub(super) struct ExternalEditor {
-    pub(super) view: Entity<TerminalView>,
+pub(crate) struct ExternalEditor {
+    pub(crate) view: Entity<TerminalView>,
     _subscription: Subscription,
     file: MarkdownFile,
     original_prompt: Option<String>,
@@ -79,6 +79,36 @@ impl Drop for MarkdownFile {
     }
 }
 
+impl ExternalEditor {
+    pub(crate) fn open<T: 'static>(
+        text: String,
+        prompt: bool,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        on_exit: fn(&mut T, &mut Window, &mut Context<T>),
+    ) -> Result<Self, String> {
+        let (argv, file) = MarkdownFile::create(&text)
+            .and_then(|file| Ok((file.argv()?, file)))
+            .map_err(|err| format!("{} {err}", language::text(cx, "session.editor.file_error")))?;
+        let view = cx.new(|cx| TerminalView::editor(argv, window, cx));
+        if let Some(error) = view.read(cx).error() {
+            return Err(error.to_string());
+        }
+        let subscription = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
+            if matches!(event, TerminalEvent::Exited) {
+                on_exit(this, window, cx);
+            }
+        });
+        view.focus_handle(cx).focus(window, cx);
+        Ok(Self {
+            view,
+            _subscription: subscription,
+            file,
+            original_prompt: prompt.then_some(text),
+        })
+    }
+}
+
 impl SessionView {
     pub(super) fn on_copy_last_answer(
         &mut self,
@@ -133,36 +163,13 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prepared = MarkdownFile::create(&text).and_then(|file| Ok((file.argv()?, file)));
-        let (argv, file) = match prepared {
-            Ok(prepared) => prepared,
-            Err(err) => {
-                self.warn(
-                    format!("{} {err}", language::text(cx, "session.editor.file_error")),
-                    window,
-                    cx,
-                );
-                return;
+        match ExternalEditor::open(text, prompt, window, cx, Self::finish_editor) {
+            Ok(editor) => {
+                self.external_editor = Some(editor);
+                cx.notify();
             }
-        };
-        let view = cx.new(|cx| TerminalView::editor(argv, window, cx));
-        if let Some(error) = view.read(cx).error() {
-            self.warn(error.to_string(), window, cx);
-            return;
+            Err(error) => self.warn(error, window, cx),
         }
-        let subscription = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
-            if matches!(event, TerminalEvent::Exited) {
-                this.finish_editor(window, cx);
-            }
-        });
-        view.focus_handle(cx).focus(window, cx);
-        self.external_editor = Some(ExternalEditor {
-            view,
-            _subscription: subscription,
-            file,
-            original_prompt: prompt.then_some(text),
-        });
-        cx.notify();
     }
 
     fn finish_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {

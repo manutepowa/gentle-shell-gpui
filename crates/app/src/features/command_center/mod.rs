@@ -34,16 +34,18 @@ use pi_rpc::remote::relay;
 use serde_json::{Value, json};
 
 use crate::features::remote;
-use crate::features::session::SessionView;
 use crate::features::session::command_center::{
     Loaded, NotTaken, QuestionContext, QuestionKind, Refused, SessionQuestion, SessionSubagent,
     SubagentState, Taken, checkbox_option,
 };
 use crate::features::session::message::{Attached, Message};
+use crate::features::session::{ExternalEditor, OpenLastAnswer, SessionView};
 use crate::features::workspace::SessionKey;
 use crate::features::workspaces::{SavedFile, SavedMessage, SavedRecipient, SavedSubagent};
 use crate::shared::language;
 use attach::{can_be_saved, image_name, restored};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::notification::Notification;
 use map::Map;
 use motion::{Turn, Unfolding};
 use notice::NoticeText;
@@ -104,6 +106,7 @@ pub enum Whom<'a> {
 }
 
 pub struct CommandCenter {
+    external_editor: Option<ExternalEditor>,
     /// Every session the app knows, as last listed.
     sessions: Vec<SessionEntry<SessionKey>>,
     /// The agents of those whose tab is built. Weak: a closed tab's agent
@@ -541,6 +544,7 @@ impl CommandCenter {
             unfolding: None,
             rest_tall: Rc::default(),
             all_news: Vec::new(),
+            external_editor: None,
             panel_focus: cx.focus_handle(),
             option_focus: std::array::from_fn(|_| cx.focus_handle()),
             part_focus: std::array::from_fn(|_| cx.focus_handle()),
@@ -983,6 +987,10 @@ impl CommandCenter {
     /// The keyboard comes to the screen: to what had it here, if it is still
     /// shown, else to the message.
     pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.external_editor {
+            editor.view.focus_handle(cx).focus(window, cx);
+            return;
+        }
         match self.had_keyboard.clone() {
             Some(had) if had == self.panel_focus && !self.bare() => had.focus(window, cx),
             Some(had) if self.in_map(&had, cx) && !self.sessions.is_empty() => {
@@ -1129,6 +1137,53 @@ impl CommandCenter {
 
     fn recipient(&self) -> Option<Recipient> {
         self.chosen.as_ref().map(|chosen| chosen.to.clone())
+    }
+
+    fn selected_answer(&self, cx: &App) -> Option<String> {
+        let to = &self.chosen.as_ref()?.to;
+        if self.place(&to.talk, cx) != Place::Here {
+            return None;
+        }
+        let agent = self.agent(&to.talk.key)?;
+        let session = agent.read(cx);
+        match &to.subagent {
+            Some(sub) => session.subagent_context(&sub.id)?.said,
+            None => session.last_said().map(str::to_owned),
+        }
+    }
+
+    fn open_last_answer(
+        &mut self,
+        _: &OpenLastAnswer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(text) = self
+            .selected_answer(cx)
+            .filter(|text| !text.trim().is_empty())
+        else {
+            return;
+        };
+        self.note_keyboard(window, cx);
+        match ExternalEditor::open(text, false, window, cx, Self::finish_editor) {
+            Ok(editor) => {
+                self.external_editor = Some(editor);
+                cx.notify();
+            }
+            Err(error) => {
+                window.push_notification(Notification::warning(error), cx);
+            }
+        }
+    }
+
+    fn finish_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.external_editor.take() else {
+            return;
+        };
+        if editor.view.focus_handle(cx).contains_focused(window, cx) {
+            self.take_keyboard(window, cx);
+        }
+        cx.notify();
     }
 
     fn target(&self) -> Option<Talk> {

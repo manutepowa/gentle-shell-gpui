@@ -199,6 +199,13 @@ pub(super) fn button(id: &'static str, label: String) -> ActionButton {
 
 impl Render for CommandCenter {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(editor) = &self.external_editor {
+            return v_flex()
+                .id("command-center-editor")
+                .size_full()
+                .bg(ui::popover_bg())
+                .child(editor.view.clone());
+        }
         self.take_back(window, cx);
         self.follow_own_words(window, cx);
         self.follow_answered(window, cx);
@@ -236,6 +243,7 @@ impl Render for CommandCenter {
             )
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(Self::on_toggle_voice))
+            .on_action(cx.listener(Self::open_last_answer))
             // The whole screen takes them, as a session's tab does.
             .on_drag_move::<ExternalPaths>(cx.listener(
                 |this, event: &DragMoveEvent<ExternalPaths>, _, cx| {

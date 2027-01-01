@@ -725,7 +725,7 @@ crate::app::shortcuts::define_shortcuts! {
     ("Agents", "Clear composer", "ctrl-c", session::ClearComposer, Some(session::CONTEXT)),
     ("Agents", "Copy last answer", "ctrl-x", session::CopyLastAnswer, Some(session::CONTEXT)),
     ("Agents", "Edit prompt in external editor", "alt-shift-e", session::EditPrompt, Some(session::CONTEXT)),
-    ("Agents", "Open last answer in external editor", "f4", session::OpenLastAnswer, Some(session::CONTEXT)),
+    ("Agents", "Open last answer in external editor", "f4", session::OpenLastAnswer, Some("GentleSession || GentleCommandCenter")),
     ("Navigation", "Scroll down half a page", "alt-shift-j", keyboard_scroll::ScrollConversationDown, Some("GentleSession || GentleScroll")),
     ("Navigation", "Scroll up half a page", "alt-shift-k", keyboard_scroll::ScrollConversationUp, Some("GentleSession || GentleScroll")),
     // The composer's mic toggle, while the composer has the keyboard (the
